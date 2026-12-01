@@ -41,6 +41,27 @@ func _initialize() -> void:
 	var session: GameSession = main.session
 	check(session != null, "session créée")
 	check(main.menu != null, "menu affiché")
+	# VALIDATION 03 : régression du menu décalé (panneau centré, entièrement visible).
+	var center: CenterContainer = null
+	for child: Node in main.menu.get_children():
+		if child is CenterContainer:
+			center = child
+			break
+	if center != null and center.get_child_count() > 0:
+		var panel: Control = center.get_child(0) as Control
+		check(true, "menu dans un CenterContainer (validation visuelle du centrage en mode graphique)")
+		if root.size.x >= 800:
+			var vw := float(root.size.x)
+			var vh := float(root.size.y)
+			check(absf(panel.global_position.x + panel.size.x * 0.5 - vw * 0.5) <= 2.0,
+				"menu centré horizontalement (x=%.0f, largeur=%.0f, écran=%.0f)" % [
+					panel.global_position.x, panel.size.x, vw])
+			check(panel.global_position.x >= -1.0 and panel.global_position.x + panel.size.x <= vw + 1.0
+				and panel.global_position.y >= -1.0 and panel.global_position.y + panel.size.y <= vh + 1.0,
+				"menu entièrement visible (position %s, taille %s, écran %s)" % [
+					str(panel.global_position), str(panel.size), str(root.size)])
+	else:
+		check(false, "CenterContainer du menu présent")
 	check(session.new_game("france", 1) == "", "nouvelle partie France, janvier 1914")
 	main._start_game()
 	await process_frame

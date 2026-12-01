@@ -25,9 +25,14 @@ func _show_menu() -> void:
 	game_ui = null
 	menu = CanvasLayer.new()
 	add_child(menu)
+	# VALIDATION 03 : un CenterContainer garantit un centrage correct même si la taille
+	# du panneau n'est pas encore connue lors de l'ajout (sinon le coin supérieur gauche
+	# était placé au centre de l'écran et le menu débordait à droite).
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	menu.add_child(center)
 	var panel := PanelContainer.new()
-	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	menu.add_child(panel)
+	center.add_child(panel)
 	var box := VBoxContainer.new()
 	box.custom_minimum_size = Vector2(520, 0)
 	panel.add_child(box)
