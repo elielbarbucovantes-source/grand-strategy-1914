@@ -240,7 +240,7 @@ static func _admin_factor(mr: Dictionary, f: Dictionary, nation: String) -> floa
 
 ## Délai d'une cohorte (mois) : transit national, plus le délai ferroviaire (présence seulement),
 ## plus le détour d'un district occupé (T-056 bis). Effets de l'allocation : voir forces_rules.json.
-static func transit_for(mr: Dictionary, f: Dictionary, nation: String, origin: String, dest: String, rails: Dictionary) -> int:
+static func transit_for(mr: Dictionary, f: Dictionary, nation: String, origin: String, dest: String, rails: Dictionary, state: GameState = null) -> int:
 	var al: Dictionary = mr["allocation"]
 	var months := int(param(mr, nation, "transit_months"))
 	if int(f["allocation"]["rail"]) < int(al["rail_minimum_share"]):
@@ -251,7 +251,9 @@ static func transit_for(mr: Dictionary, f: Dictionary, nation: String, origin: S
 		months += int(param(mr, nation, "detour_months"))
 		if int(f["allocation"]["logistics"]) < int(al["logistics_minimum_share"]):
 			months += 1
-	return maxi(1, months)
+	# P2 : `mobilization_speed` (ex. rail_mobilization) accélère l'incorporation, appliqué une seule fois.
+	var speed := TechSystem.has_multiplier(state, nation, "mobilization_speed") if state != null else 1.0
+	return maxi(1, int(round(float(months) / maxf(0.0001, speed))))
 
 
 static func _call_up(state: GameState, world: WorldMap, mr: Dictionary, nation: String, accessible: Dictionary) -> void:
@@ -280,7 +282,7 @@ static func _call_up(state: GameState, world: WorldMap, mr: Dictionary, nation: 
 			var n := mini(pool, int(ceil(float(e["pool_initial_by_region"][rid]) * factor)))
 			e["pool_by_region"][rid] = pool - n
 			(f["mobilizing"] as Array).append({"region": rid, "dest": dest, "soldiers": n, "echelon": e["id"],
-				"ready_turn": state.turn + transit_for(mr, f, nation, rid, dest, rails)})
+				"ready_turn": state.turn + transit_for(mr, f, nation, rid, dest, rails, state)})
 			called += n
 	if called > 0:
 		# Volume CONFIDENTIEL (Q3) : visible du seul pays concerné.

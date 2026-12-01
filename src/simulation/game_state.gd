@@ -5,7 +5,7 @@ extends RefCounted
 ## sauvegarde, le rejeu déterministe et l'évolution multijoueur.
 
 const FORMAT := "gs1914.state"
-const FORMAT_VERSION := 9  # 9 : politique/victoire/ponts/multijoueur Phase VII ; 8 : Phase VI
+const FORMAT_VERSION := 10  # 10 : mémoire diplomatique bornée + synthèse (P4) ; 9 : Phase VII ; 8 : Phase VI
 
 var scenario_id: String = ""
 var year: int = 1914
@@ -23,7 +23,8 @@ var treaties: Array = []           # {"id","type","members","status",...}
 var proposals: Array = []          # propositions diplomatiques en attente
 var wars: Array = []               # {"id","a","b","since_turn"} (a déclare la guerre à b)
 var messages: Array = []           # {"turn","channel","from","to","text"}
-var memory: Dictionary = {}        # nation -> Array[{turn, about, kind, detail}]
+var memory: Dictionary = {}        # nation -> Array[{turn, about, kind, detail}] (bornée, P4)
+var memory_stats: Dictionary = {}   # P4 synthèse : observer -> actor -> kind -> counts (événements anciens synthétisés)
 var battles: Array = []            # historique des batailles
 var events: Array = []             # journal {"turn","date","category","text","nations"}
 var orders_history: Array = []     # {"turn","date","orders"}
@@ -391,7 +392,7 @@ func to_dict() -> Dictionary:
 		"turn": turn, "seed": seed_value, "player_nation": player_nation,
 		"nation_order": nation_order, "nations": nations, "regions": regions, "formations": formations,
 		"treaties": treaties, "proposals": proposals, "wars": wars, "messages": messages,
-		"memory": memory, "battles": battles, "events": events, "orders_history": orders_history,
+		"memory": memory, "memory_stats": memory_stats, "battles": battles, "events": events, "orders_history": orders_history,
 		"pending_orders": pending_orders, "next_id": next_id,
 		"active_battles": active_battles, "human_nations": human_nations, "defense_orders": defense_orders,
 		"relations": relations, "reputation": reputation, "personalities": personalities, "diplomacy": diplomacy,
@@ -412,6 +413,7 @@ static func from_dict(d: Dictionary) -> GameState:
 	s.nations = d["nations"]; s.regions = d["regions"]; s.formations = d["formations"]
 	s.treaties = d["treaties"]; s.proposals = d["proposals"]; s.wars = d["wars"]
 	s.messages = d["messages"]; s.memory = d["memory"]; s.battles = d["battles"]
+	s.memory_stats = d.get("memory_stats", {})
 	s.events = d["events"]; s.orders_history = d["orders_history"]; s.pending_orders = d["pending_orders"]
 	s.active_battles = d.get("active_battles", []); s.human_nations = d.get("human_nations", [s.player_nation])
 	s.defense_orders = d.get("defense_orders", [])

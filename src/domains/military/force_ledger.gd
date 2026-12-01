@@ -188,7 +188,12 @@ static func heal_lightly_wounded(state: GameState) -> void:
 	var months := int(cfg()["convalescence_months_light"]["value"])
 	for fid: String in state.sorted_formation_ids():
 		var f: Dictionary = state.formations[fid]
-		if int(f.get("lightly_wounded", 0)) > 0 and state.turn >= int(f.get("lightly_wounded_turn", 0)) + months:
+		if int(f.get("lightly_wounded", 0)) <= 0:
+			continue
+		# P2 : `casualty_recovery` (ex. sanitary_reform) accélère la guérison des blessés légers, appliqué une seule fois.
+		var recovery := TechSystem.has_multiplier(state, str(f.get("nation", "")), "casualty_recovery")
+		var need := maxi(0, int(round(float(months) / maxf(0.0001, recovery))))
+		if state.turn >= int(f.get("lightly_wounded_turn", 0)) + need:
 			f["lightly_wounded"] = 0
 
 

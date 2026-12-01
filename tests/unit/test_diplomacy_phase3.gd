@@ -181,14 +181,30 @@ func test_peace_refusal_and_universal_pact() -> void:
 	var all_nations: Array = s.state.nation_order.duplicate()
 	var rids: Array = s.state.regions.keys()
 	rids.sort()
+	# P6 : une OCCUPATION militaire (contrôle ≠ souveraineté) ne bloque pas le pacte ; souveraineté intacte suffit.
 	for i in 10:
 		s.state.regions[str(rids[i])]["controller"] = "albania"
-	var res := PeaceSystem.universal_pact(s.state, all_nations, s.rules)
-	runner.check(not bool(res["ok"]), "pacte universel refusé sans contrôle de 90 %")
-	for rid: String in s.state.regions:
-		s.state.regions[rid]["controller"] = s.state.regions[rid]["sovereign"]
-	res = PeaceSystem.universal_pact(s.state, all_nations, s.rules)
-	runner.check(bool(res["ok"]) and s.state.wars.is_empty(), "pacte universel : toutes les guerres terminées")
+	var s_occ := _session(); s_occ.state.wars.append({"id": "w", "a": "france", "b": "german_empire", "since_turn": 0})
+	for i in 10:
+		s_occ.state.regions[str(rids[i])]["controller"] = "albania"
+	var occ_all: Array = s_occ.state.nation_order.duplicate()
+	var res_occ := PeaceSystem.universal_pact(s_occ.state, occ_all, s_occ.rules)
+	runner.check(bool(res_occ["ok"]), "occupation ne bloque pas le pacte universel")
+	# mais une perte de SOUVERAINETÉ (souverain non signataire) bloque — session séparée
+	var s2 := _session(); s2.state.wars.append({"id": "w", "a": "france", "b": "german_empire", "since_turn": 0})
+	var rids2: Array = s2.state.regions.keys(); rids2.sort()
+	for i in 10:
+		s2.state.regions[str(rids2[i])]["sovereign"] = "hors_partie"
+	var all2: Array = s2.state.nation_order.duplicate()
+	var res := PeaceSystem.universal_pact(s2.state, all2, s2.rules)
+	runner.check(not bool(res["ok"]), "pacte universel refusé sans souveraineté de 90 %")
+	for i in 10:
+		var rid := str(rids2[i]); s2.state.regions[rid]["sovereign"] = rid  # restaure un souverain signataire inconnu? non
+	# session propre pour la conclusion
+	var s3 := _session(); s3.state.wars.append({"id": "w", "a": "france", "b": "german_empire", "since_turn": 0})
+	var all3: Array = s3.state.nation_order.duplicate()
+	res = PeaceSystem.universal_pact(s3.state, all3, s3.rules)
+	runner.check(bool(res["ok"]) and s3.state.wars.is_empty(), "pacte universel : toutes les guerres terminées")
 
 
 # ------------------------------------------------------------------ F. prisonniers

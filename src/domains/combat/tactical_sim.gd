@@ -404,25 +404,25 @@ static func _fire_and_melee(b: Dictionary, r: Dictionary) -> Dictionary:
 		if not op_cache.has(uid): op_cache[uid] = Engagement.operational(r, s)
 		var bonus: Dictionary = inst_cache[uid]
 		var fire := float(tc["lethality"]) * float(op_cache[uid]) * share * float((fc_cache[uid] as Dictionary)["fire"]) \
-			* float(eff_cache[uid]) * (1.0 + float(bonus["fire"])) * falloff * dt
+			* float(eff_cache[uid]) * (1.0 + float(bonus["fire"])) * falloff * dt * _tech_attack(s)
 		var cb_share := float(cmb.get("counter_battery_share", 0.25)) if (s["type"] == "artillery" and art_target != "" and art_target != target) else 0.0
 		var p_share := float(cmb.get("pursuit_fire_share", 0.18)) if (rout_target != "" and rout_target != target) else 0.0
 		if not expo_cache.has(target): expo_cache[target] = exposure(b, r, t)
-		var c := fire * (1.0 - cb_share - p_share) * float(expo_cache[target])
+		var c := fire * (1.0 - cb_share - p_share) * float(expo_cache[target]) * _tech_armor_taken(t)
 		losses[target] = float(losses.get(target, 0.0)) + c
 		if cb_share > 0.0:
 			var at: Dictionary = b["units"][art_target]
 			var ad := spos.distance_to(CombatData.v(at["pos"]))
 			var afalloff := lerpf(1.0, float(cmb["falloff_min"]), clampf(ad / float(tc["range"]), 0.0, 1.0))
 			var afire := (fire / maxf(0.01, falloff)) * afalloff * cb_share
-			losses[art_target] = float(losses.get(art_target, 0.0)) + afire * exposure(b, r, at)
+			losses[art_target] = float(losses.get(art_target, 0.0)) + afire * exposure(b, r, at) * _tech_armor_taken(at)
 			at["last_fire_tick"] = b["tick"]
 		if p_share > 0.0:
 			var rt: Dictionary = b["units"][rout_target]
 			var rd := spos.distance_to(CombatData.v(rt["pos"]))
 			var rfalloff := lerpf(1.0, float(cmb["falloff_min"]), clampf(rd / float(tc["range"]), 0.0, 1.0))
 			var rfire := (fire / maxf(0.01, falloff)) * rfalloff * p_share
-			losses[rout_target] = float(losses.get(rout_target, 0.0)) + rfire * exposure(b, r, rt)
+			losses[rout_target] = float(losses.get(rout_target, 0.0)) + rfire * exposure(b, r, rt) * _tech_armor_taken(rt)
 			rt["last_fire_tick"] = b["tick"]
 		if s["type"] == "artillery":
 			_damage_installations(b, r, t)
@@ -453,19 +453,40 @@ static func _damage_installations(b: Dictionary, r: Dictionary, target: Dictiona
 			inst["condition"] = maxf(0.0, float(inst["condition"]) - dmg)
 
 
+## P2 : multiplicateur d'attaque technologique d'une unité (snapshot de bataille ; appliqué une seule fois).
+static func _tech_attack(u: Dictionary, kind: String = "") -> float:
+	var tk: Dictionary = (u.get("tech", {}) as Dictionary)
+	var mult := float(tk.get("munitions_mult", 1.0))
+	var utype := str(u.get("type", ""))
+	if utype == "infantry":
+		mult *= 1.0 + float(tk.get("infantry_bonus", 0.0))
+	if utype == "artillery" and kind != "melee":
+		mult *= 1.0 + float(tk.get("artillery_bonus", 0.0))
+	return mult
+
+
+## P2 : réduction des dégâts reçus par `armor_bonus` (1 / (1 + armor)).
+static func _tech_armor_taken(u: Dictionary) -> float:
+	var tk: Dictionary = (u.get("tech", {}) as Dictionary)
+	return 1.0 / (1.0 + float(tk.get("armor_bonus", 0.0)))
+
+
 static func _melee(b: Dictionary, r: Dictionary, s: Dictionary, t: Dictionary, losses: Dictionary) -> void:
 	var cmb: Dictionary = r["combat"]
 	var dt := float(r["tick_seconds"])
 	var trench := trench_level(b, r, t) * float(cmb["trench_cover_per_level"])
+	# P2 : `munitions_mult`, `infantry/artillery_bonus`, `assault_bonus`, `armor_bonus` (une seule fois).
+	var assault := 1.0 + float((s.get("tech", {}) as Dictionary).get("assault_bonus", 0.0))
 	var att := float(cmb["charge_melee_lethality"]) * Engagement.operational(r, s) * float(s.get("front_share", 1.0)) * float(type_cfg(r, s)["melee"]) \
-		* float(formation_cfg(r, s)["charge"]) * effectiveness(r, s) * dt * (1.0 - minf(0.8, trench * 2.0))
+		* float(formation_cfg(r, s)["charge"]) * effectiveness(r, s) * dt * (1.0 - minf(0.8, trench * 2.0)) \
+		* _tech_attack(s, "melee") * assault
 	var dfn := float(cmb["charge_melee_lethality"]) * 0.6 * Engagement.operational(r, t) * float(type_cfg(r, t)["melee"]) \
-		* effectiveness(r, t) * dt * (1.0 + trench * 2.0)
+		* effectiveness(r, t) * dt * (1.0 + trench * 2.0) * _tech_attack(t, "melee")
 	if t["status"] == CombatData.ROUTING:
 		att *= float(r["rout"]["vulnerability"])
 		dfn *= 0.2
-	losses[t["id"]] = float(losses.get(t["id"], 0.0)) + att
-	losses[s["id"]] = float(losses.get(s["id"], 0.0)) + dfn
+	losses[t["id"]] = float(losses.get(t["id"], 0.0)) + att * _tech_armor_taken(t)
+	losses[s["id"]] = float(losses.get(s["id"], 0.0)) + dfn * _tech_armor_taken(s)
 	if not s.get("charge_contact", false):
 		s["charge_contact"] = true
 		s["charge_ticks"] = mini(int(s["charge_ticks"]), 4)
@@ -531,6 +552,8 @@ static func _morale(b: Dictionary, r: Dictionary, losses: Dictionary) -> void:
 		morale += (army_morale - morale) * float(m["army_influence_per_tick"])
 		var n := int(u.get("tick_losses", 0))
 		var resist := float(formation_cfg(r, u)["morale_resist"]) * (1.0 + 0.15 * trench_level(b, r, u))
+		# P2 : `morale_mod` (ex. sanitary_reform) renforce la résistance au choc moral, appliqué une seule fois.
+		resist += float((u.get("tech", {}) as Dictionary).get("morale_mod", 0.0))
 		if n > 0:
 			morale -= float(n) / maxf(1.0, float(u["soldiers"]) + n) * float(m["loss_shock"]) / resist
 		var under_fire := int(b["tick"]) - int(u["last_fire_tick"]) <= 1

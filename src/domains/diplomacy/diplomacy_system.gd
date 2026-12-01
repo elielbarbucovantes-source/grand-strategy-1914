@@ -79,13 +79,14 @@ static func resolve(state: GameState, orders: Array, rules: Dictionary = {}) -> 
 			Orders.EXCHANGE_POW:
 				PowSystem.exchange(state, order["nation"], order["other"], rules)
 			Orders.JOIN_ALLIANCE:
-				AllianceSystem.join(state, str(order["alliance"]), order["nation"], rules)
+				AllianceSystem.join(state, str(order["alliance"]), order["nation"], rules,
+					(order.get("consent", []) as Array))
 			Orders.LEAVE_ALLIANCE:
 				AllianceSystem.leave(state, str(order["alliance"]), order["nation"], rules)
 			Orders.DISSOLVE_ALLIANCE:
 				AllianceSystem.dissolve(state, str(order["alliance"]), order["nation"])
 			Orders.UNIVERSAL_PACT:
-				PeaceSystem.universal_pact(state, order["members"], rules)
+				PeaceSystem.universal_pact(state, order["members"], rules, str(order["nation"]))
 			Orders.CONCLUDE_CONFERENCE:
 				ConferenceSystem.conclude(state, str(order["conference"]), str(order.get("topic", "crisis")), rules)
 	# Réponses avant propositions (une réponse peut clore une proposition du même tour).

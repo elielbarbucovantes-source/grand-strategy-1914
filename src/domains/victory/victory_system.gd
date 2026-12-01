@@ -25,23 +25,25 @@ static func hdi(state: GameState, nid: String, rules: Dictionary) -> Dictionary:
 	var regions: Dictionary = state.economy.get("regions", {})
 	var pop := 0
 	var industry := IndustrySystem.capacity(state, nid)
+	# P5 : `avg_food` corrigé — ne pas initialiser à 1,0 ni compter un +1 fantôme ;
+	# moyenne réelle des `food_ratio`, `food` non ignoré.
 	var food := 0.0
+	var n := 0
 	for rid: String in regions:
 		var r: Dictionary = regions[rid]
 		if str(r["nation"]) == nid:
 			pop += int(r.get("population", 0))
+			n += 1
 			food += float(r.get("food_ratio", 1.0))
 	var avg_food := 1.0
-	var n := 0
-	for rid: String in regions:
-		if str(regions[rid]["nation"]) == nid:
-			avg_food += float(regions[rid].get("food_ratio", 1.0))
-			n += 1
 	if n > 0:
-		avg_food = avg_food / float(n)
+		avg_food = food / float(n)
 	var p: Dictionary = PoliticalSystem.ensure(state, nid, rules.get("politics", {}))
+	# P5 : composantes réalistes bornées [0,1] ; `life` et `education` peuvent atteindre leur maximum.
 	var life := 45.0 + avg_food * 10.0 + float(p["stability"]) * 0.1
-	var education := 0.2 + float(state.tech["known"].get(nid, []).size()) * 0.01
+	# `life/85` : normalisé sur l'espérance de vie max plausible ; une nation en paix et bien nourrie reste <1
+	# (honnêteté : pas de victoire artificielle). `education` croît avec les technologies + l'instruction.
+	var education := 0.2 + float(state.tech["known"].get(nid, []).size()) * 0.02
 	# Revenu PAR HABITANT : un stock monétaire brut ne doit pas donner une victoire artificielle.
 	var income := (industry * 0.5 + float(state.economy["stocks"].get(nid, {}).get("money", 0.0)) * 0.001) \
 		/ maxf(1.0, float(pop) / 1000000.0)
@@ -76,6 +78,8 @@ static func check_victory(state: GameState, rules: Dictionary) -> Dictionary:
 	for nid: String in state.nation_order:
 		var mine := hdi(state, nid, rules)
 		if int(mine["population"]) < int(hdi_cfg.get("min_population", 5000000)) or float(mine["industry"]) < float(hdi_cfg.get("min_industry", 0.3)):
+			# P5 : une chute sous une condition structurelle réinitialise la progression.
+			state.victory[nid + "_hdi_streak"] = 0
 			continue
 		var others: Array = []
 		for oid: String in state.nation_order:
@@ -85,14 +89,16 @@ static func check_victory(state: GameState, rules: Dictionary) -> Dictionary:
 		var median := 0.5
 		if others.size() > 0:
 			median = float(others[others.size() / 2])
+		var streak_key := nid + "_hdi_streak"
 		if median > 0.0 and float(mine["score"]) / median >= rel:
-			var streak_key := nid + "_hdi_streak"
+			# P5 : condition maintenue pendant `duration_months` mois consécutifs.
 			var streak := int(state.victory.get(streak_key, 0)) + 1
 			state.victory[streak_key] = streak
 			if streak >= duration:
 				return _declare(state, nid, "human_development")
 		else:
-			state.victory[nid + "_hdi_streak"] = 0
+			# P5 : une chute sous le seuil réinitialise la progression.
+			state.victory[streak_key] = 0
 	# 3. Diplomatique : pacte universel (Phase III).
 	for t: Dictionary in state.diplomacy.get("peace_treaties", []):
 		if str(t.get("type", "")) == "universal" and str(t.get("status", "")) == "active":

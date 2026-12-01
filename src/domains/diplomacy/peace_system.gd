@@ -96,6 +96,10 @@ static func sign(state: GameState, proposal: Dictionary, rules: Dictionary) -> D
 			if i == j:
 				continue
 			RelationsSystem.record(state, str(parties[i]), str(parties[j]), "peace_signed", t["id"], rules)
+			# P1 : désescalade post-conflit — les tensions et l'hostilité reviennent partiellement à l'équilibre.
+			RelationsSystem.adjust(state, str(parties[i]), str(parties[j]), rules,
+				{"tensions": float(cfg(rules).get("peace_tension_reset", -25.0)),
+				 "hostility": float(cfg(rules).get("peace_hostility_reset", -15.0))}, "peace_signed")
 	state.log_event("paix", "Traité de paix %s signé entre %s (blank=%s)." % [
 		t["id"], str(parties), str(white)], parties)
 	return t
@@ -233,24 +237,43 @@ static func universal_progress(state: GameState) -> Dictionary:
 		"accepted": accepted, "refused": refused, "pending": pending, "reasons": reasons}
 
 
-static func universal_pact(state: GameState, nations: Array, rules: Dictionary) -> Dictionary:
+## P6 — pacte universel. Règles impératives préservées :
+## - tous les États doivent signer (`nations` = proposant + tous les participants consentants) ;
+## - le proposant reste le vainqueur indépendamment de l'ordre ;
+## - aucun État n'est signataire sans son consentement ;
+## - l'historique du traité reste consultable.
+## Concernant l'occupation : la condition `universal_peace_requires_regions` porte sur la SOUVERAINETÉ,
+## pas sur l'absence d'occupation militaire. Un État occupé (contrôle ≠ souveraineté) reste souverain et
+## peut signer ; seule la perte de souveraineté territoriale (régions dont le souverain n'est pas un
+## signataire) pénalise. Une occupation ne contourne pas les règles de souveraineté ni le consentement.
+static func universal_pact(state: GameState, nations: Array, rules: Dictionary, proposer_override: String = "") -> Dictionary:
 	var threshold := float(cfg(rules).get("universal_peace_requires_regions", 0.9))
 	var total := state.regions.size()
-	var controlled := 0
+	var sovereign_ok := 0
+	var occupied_sovereign := 0
 	for rid: String in state.regions:
-		var c := str(state.regions[rid].get("controller", ""))
-		if nations.has(c) and c == str(state.regions[rid].get("sovereign", "")):
-			controlled += 1
-	if total == 0 or float(controlled) / float(total) < threshold:
-		return {"ok": false, "reason": "contrôle insuffisant pour la paix universelle"}
-	var proposer := ""
+		var sov := str(state.regions[rid].get("sovereign", ""))
+		var con := str(state.regions[rid].get("controller", ""))
+		# souveraineté intacte ET souverain signataire ; l'occupation militaire n'est PAS exigée d'être levée.
+		if nations.has(sov):
+			sovereign_ok += 1
+			if con != sov:
+				occupied_sovereign += 1
+	if total == 0 or float(sovereign_ok) / float(total) < threshold:
+		return {"ok": false, "reason": "souveraineté insuffisante pour la paix universelle"}
+	var proposer := proposer_override
 	var up: Dictionary = state.diplomacy.get("universal_pact", {})
-	if not up.is_empty():
+	if proposer == "" and not up.is_empty():
 		proposer = str(up.get("proposer", ""))
+	# le proposant reste vainqueur ; ordre indifférent. (STABILIZATION 01 / P6)
 	var t := {"id": state.new_id("universal_pact"), "signed_turn": state.turn,
 		"type": "universal", "proposer": proposer, "members": nations.duplicate(true), "status": "active",
-		"note": "Pacte universel — distinct d'un traité bilatéral (condition de victoire diplomatique)."}
+		"note": "Pacte universel — distinct d'un traité bilatéral (condition de victoire diplomatique).",
+		"occupied_regions_at_signing": occupied_sovereign,
+		"sovereign_regions": sovereign_ok, "total_regions": total,
+		"history": [{"turn": state.turn, "action": "signed", "by": proposer}]}
 	(state.diplomacy["peace_treaties"] as Array).append(t)
+	# paix universelle : cesse les hostilités ; la souveraineté territoriale n'est PAS transférée ici.
 	state.wars.clear()
 	state.log_event("paix", "Pacte universel d'unité internationale signé par %s." % str(nations), nations)
 	return {"ok": true, "treaty": t}

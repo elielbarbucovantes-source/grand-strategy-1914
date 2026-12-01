@@ -22,6 +22,27 @@ static func by_id(state: GameState, aid: String) -> Dictionary:
 	return {}
 
 
+## Trouve la traite legacy de compatibilité associée à une alliance (même id dans `state.treaties`).
+static func _legacy(state: GameState, aid: String) -> Dictionary:
+	for t: Dictionary in state.treaties:
+		if str(t.get("id", "")) == aid:
+			return t
+	return {}
+
+
+## Synchronise la traite legacy avec l'état réel de l'alliance : membres, statut, engagements, traits.
+## Un ancien membre ne conserve aucun avantage (transit, préférence, soutien) après départ/dissolution/rupture.
+static func _sync_legacy(state: GameState, a: Dictionary) -> void:
+	var legacy := _legacy(state, str(a.get("id", "")))
+	if legacy.is_empty():
+		return
+	legacy["members"] = (a["members"] as Array).duplicate(true)
+	legacy["status"] = str(a.get("status", "active")) if str(a.get("status", "")) == "active" else str(a.get("status", ""))
+	var com: Dictionary = (a.get("commitments", {}) as Dictionary)
+	legacy["terms_status"] = "Phase III : engagements %s" % str(com)
+	legacy["traits"] = com.duplicate(true)
+
+
 static func can_create(state: GameState, proposal: Dictionary, rules: Dictionary) -> bool:
 	var members: Array = (proposal["to"] as Array).duplicate(true)
 	members.append(str(proposal["from"]))
@@ -60,6 +81,7 @@ static func create(state: GameState, proposal: Dictionary, rules: Dictionary) ->
 	# Orders.break_treaty, active_treaties_between et les outils existants la voient.
 	var legacy := {"id": a["id"], "type": kind, "members": members.duplicate(true), "status": "active",
 		"signed": state.date_label(), "terms": a["terms"].duplicate(true),
+		"traits": (a["commitments"] as Dictionary).duplicate(true),
 		"terms_status": "Phase III : engagements %s" % str(a["commitments"])}
 	if kind == "transit":
 		legacy["grantor"] = str(proposal["to"][0])
@@ -71,14 +93,17 @@ static func create(state: GameState, proposal: Dictionary, rules: Dictionary) ->
 	return a
 
 
-static func join(state: GameState, aid: String, nation: String, rules: Dictionary) -> String:
+## `join_requires_consent` (défaut `true`) : une adhésion EXIGE le consentement des membres en place.
+## `consent` : liste explicite des membres consentants. Sans liste, le consentement est déduit d'une
+## confiance suffisante (seuil 30) entre le candidat et chaque membre. `join_requires_consent=false`
+## autorise une adhésion sans consentement des membres (le candidat peut toujours être refusé pour
+## cause de limite d'engagements ou d'alliance inactive). Bug corrigé : la condition était inversée.
+static func join(state: GameState, aid: String, nation: String, rules: Dictionary, consent: Array = []) -> String:
 	var a := by_id(state, aid)
 	if a.is_empty() or str(a["status"]) != "active":
 		return "alliance inactive"
 	if (a["members"] as Array).has(nation):
 		return "déjà membre"
-	if not bool(cfg(rules).get("join_requires_consent", true)):
-		return "consentement requis"
 	var limit := int(cfg(rules).get("max_alliances_per_nation", 4))
 	var count := 0
 	for x: Dictionary in state.diplomacy.get("alliances", []):
@@ -86,12 +111,19 @@ static func join(state: GameState, aid: String, nation: String, rules: Dictionar
 			count += 1
 	if count >= limit:
 		return "limite d'engagements atteinte"
+	var require_consent := bool(cfg(rules).get("join_requires_consent", true))
 	for m: String in a["members"]:
 		var r := RelationsSystem.between(state, nation, m, rules)
-		if float(r.get("trust", 0)) < 30.0:
-			return "confiance insuffisante de %s" % m
+		var trust_ok := float(r.get("trust", 0)) >= 30.0
+		var explicit := consent.has(m)
+		if require_consent:
+			# consentement explicite OU confiance suffisante ; sinon refus d'adhésion.
+			if not explicit and not trust_ok:
+				return "consentement requis de %s" % m
+		# `join_requires_consent=false` : aucun consentement des membres exigé.
 	(a["members"] as Array).append(nation)
 	(a["history"] as Array).append({"turn": state.turn, "action": "joined", "member": nation})
+	_sync_legacy(state, a)
 	state.log_event("diplomatie", "%s rejoint l'alliance %s." % [state.nations[nation]["name_fr"], aid], a["members"])
 	return ""
 
@@ -102,12 +134,15 @@ static func leave(state: GameState, aid: String, nation: String, rules: Dictiona
 		return "alliance inactive ou pays non membre"
 	(a["members"] as Array).erase(nation)
 	(a["history"] as Array).append({"turn": state.turn, "action": "left", "member": nation})
+	_sync_legacy(state, a)
 	for m: String in a["members"]:
 		# RESTORATION 02 : la sortie est mémorisée et dégrade la réputation, pas seulement la confiance.
 		RelationsSystem.record(state, m, nation, "alliance_exit", aid, rules)
 	state.log_event("diplomatie", "%s quitte l'alliance %s." % [state.nations[nation]["name_fr"], aid], a["members"])
 	if (a["members"] as Array).size() < 2:
 		a["status"] = "dissolved"
+		(a["history"] as Array).append({"turn": state.turn, "action": "dissolved", "reason": "moins de deux membres"})
+	_sync_legacy(state, a)
 	return ""
 
 
@@ -117,6 +152,7 @@ static func dissolve(state: GameState, aid: String, nation: String) -> String:
 		return "alliance inactive ou pays non membre"
 	a["status"] = "dissolved"
 	(a["history"] as Array).append({"turn": state.turn, "action": "dissolved", "by": nation})
+	_sync_legacy(state, a)
 	state.log_event("diplomatie", "Alliance %s dissoute par %s." % [aid, state.nations[nation]["name_fr"]], a["members"])
 	return ""
 
@@ -171,6 +207,7 @@ static func monthly(state: GameState, rules: Dictionary) -> void:
 		if str(a["status"]) == "active" and state.turn > int(a.get("expires_turn", 9999)):
 			a["status"] = "expired"
 			(a["history"] as Array).append({"turn": state.turn, "action": "expired"})
+			_sync_legacy(state, a)
 			for m: String in a["members"]:
 				# Correction RESTORATION 02 : le second argument est une nation, pas l'identifiant
 				# de l'alliance (la pénalité était silencieusement ignorée auparavant).

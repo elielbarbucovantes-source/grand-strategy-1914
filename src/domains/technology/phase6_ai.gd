@@ -14,6 +14,28 @@ static func personality(state: GameState, nid: String, rules: Dictionary) -> Dic
 	return p if p is Dictionary else {}
 
 
+## P2 : mappe un domaine technologique (français) vers la clé de poids du profil (research/air/naval/comms).
+static func _profile_key(domain: String) -> String:
+	match domain:
+		"aviation":
+			return "air"
+		"construction_navale":
+			return "naval"
+		"communications", "cryptographie":
+			return "comms"
+	return "research"
+
+
+## Poids de recherche d'un domaine pour un profil : clé mappée, repli `research`, repli 0.2.
+static func _domain_weight(p: Dictionary, domain: String) -> float:
+	var key := _profile_key(domain)
+	if p.has(key):
+		return float(p[key])
+	if p.has("research"):
+		return float(p["research"])
+	return 0.2
+
+
 static func decide(state: GameState, t: TechSystem, rules: Dictionary, nid: String) -> Array:
 	var out: Array = []
 	var p := personality(state, nid, rules)
@@ -22,12 +44,13 @@ static func decide(state: GameState, t: TechSystem, rules: Dictionary, nid: Stri
 	var max_research := int(cfg.get("ai", {}).get("max_research_projects", 2))
 	var active := (state.tech["projects"].get(nid, []) as Array).size()
 	var candidates: Array = t.tree.get("technologies", [])
-	# RESTORATION 02 : préférences par personnalité ET bruit déterministe par graine — deux
+	# RESTORATION 02 + P2 : préférences par personnalité ET bruit déterministe par graine — deux
 	# États ne découvrent pas nécessairement les mêmes technologies au même rythme.
+	# BUG corrigé : les domaines technologiques (français) sont mappés vers les clés de profil
+	# (research/air/naval/comms). Les profils nationaux (scientist/naval/air/balanced) sont réellement lus.
 	var scored: Array = []
 	for tech: Dictionary in candidates:
-		var domain := str(tech["domain"])
-		var weight := float(p.get(domain, 0.2))
+		var weight := _domain_weight(p, str(tech["domain"]))
 		var jitter := ControlledVariation.jitter(state, "research", nid + "|" + str(tech["id"]))
 		scored.append([tech, weight + jitter * 0.15])
 	scored.sort_custom(func(a: Array, b: Array) -> bool:
@@ -41,8 +64,7 @@ static func decide(state: GameState, t: TechSystem, rules: Dictionary, nid: Stri
 	for tech: Dictionary in candidates:
 		if active + started >= max_research:
 			break
-		var domain := str(tech["domain"])
-		var weight := float(p.get(domain, 0.2))
+		var weight := _domain_weight(p, str(tech["domain"]))
 		if weight < 0.15:
 			continue
 		if TechSystem.can_research(state, t, nid, str(tech["id"])) != "":

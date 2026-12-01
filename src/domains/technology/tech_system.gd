@@ -8,14 +8,41 @@ const TREE_PATH := "res://data/game/technology_tree.json"
 var tree: Dictionary = {}
 var by_id: Dictionary = {}
 
+## Cache partagé du arbre technologique (lecture unique du fichier ; perf P4/P2).
+static var _cached_by_id: Dictionary = {}
+static var _cached_tree: Dictionary = {}
+
+
+## Effets technologiques déclarés dans `technology_tree.json` réellement consommés par la simulation.
+## `multiplicative` = clé appliquée comme multiplicateur via `has_multiplier` ; `additive` = somme via `effect`.
+## Toute clé non listée reste inerte par conception (pas d'effet inventé).
+const CONSUMED_ADDITIVE_EFFECTS := [
+	"research_bonus", "comms_protection", "intel_accuracy", "interception", "decryption",
+	"infantry_bonus", "armor_bonus", "artillery_bonus", "assault_bonus", "morale_mod",
+	"air_recon", "air_fighters", "air_bombers", "air_capacity", "air_detection", "air_range",
+	"naval_detection", "naval_submarines", "naval_air", "naval_range",
+	"recon_accuracy",
+]
+const CONSUMED_MULTIPLICATIVE_EFFECTS := [
+	"industry_mult", "production_cost", "munitions_mult", "casualty_recovery",
+	"naval_combat", "escort_effectiveness", "trade_losses", "air_speed",
+	"road_speed", "rail_capacity", "logistics_efficiency", "mobilization_speed",
+]
+
 
 static func load_tree() -> TechSystem:
 	var t := TechSystem.new()
+	if not _cached_by_id.is_empty():
+		t.by_id = _cached_by_id
+		t.tree = _cached_tree
+		return t
 	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(TREE_PATH))
 	if data is Dictionary:
 		t.tree = data
 		for tech: Dictionary in data.get("technologies", []):
 			t.by_id[str(tech["id"])] = tech
+	_cached_by_id = t.by_id
+	_cached_tree = t.tree
 	return t
 
 
@@ -230,8 +257,13 @@ static func monthly(state: GameState, t: TechSystem, rules: Dictionary) -> void:
 static func effect(state: GameState, nid: String, key: String) -> float:
 	var t := load_tree()
 	var total := 0.0
+	var seen := {}
 	for tech_id: String in state.tech["known"].get(nid, []):
-		var tech: Dictionary = t.by_id.get(tech_id, {})
+		var tid := str(tech_id)
+		if seen.has(tid):
+			continue  # P2 : pas de double comptage si une tech apparaît deux fois
+		seen[tid] = true
+		var tech: Dictionary = t.by_id.get(tid, {})
 		var v: Variant = (tech.get("effects", {}) as Dictionary).get(key)
 		if v is float or v is int:
 			total += float(v)
@@ -241,8 +273,13 @@ static func effect(state: GameState, nid: String, key: String) -> float:
 static func has_multiplier(state: GameState, nid: String, key: String) -> float:
 	var t := load_tree()
 	var mult := 1.0
+	var seen := {}
 	for tech_id: String in state.tech["known"].get(nid, []):
-		var tech: Dictionary = t.by_id.get(tech_id, {})
+		var tid := str(tech_id)
+		if seen.has(tid):
+			continue  # P2 : pas de double application
+		seen[tid] = true
+		var tech: Dictionary = t.by_id.get(tid, {})
 		var v: Variant = (tech.get("effects", {}) as Dictionary).get(key)
 		if v is float or v is int:
 			mult *= float(v)

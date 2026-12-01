@@ -129,8 +129,8 @@ static func exchange_pow(nation: String, other: String) -> Dictionary:
 	return {"type": EXCHANGE_POW, "nation": nation, "other": other}
 
 
-static func join_alliance(nation: String, alliance: String) -> Dictionary:
-	return {"type": JOIN_ALLIANCE, "nation": nation, "alliance": alliance}
+static func join_alliance(nation: String, alliance: String, consent: Array = []) -> Dictionary:
+	return {"type": JOIN_ALLIANCE, "nation": nation, "alliance": alliance, "consent": consent.duplicate(true)}
 
 
 static func leave_alliance(nation: String, alliance: String) -> Dictionary:

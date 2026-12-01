@@ -209,7 +209,7 @@ static func propose(state: GameState, net: TransportNetwork, rules: Dictionary, 
 		(state.economy["trade_consents"][tid] as Dictionary)["executed"] = true
 	# RESTORATION 02 : route réelle conservée et capacité effectivement engagée.
 	var need := maxi(1, int(ceil(amount * float(cfg.get("route_capacity_share", 0.25)))))
-	var committed := TransportRouter.commit(net, state, r, need)
+	var committed := TransportRouter.commit(net, state, r, need, from)
 	if not committed:
 		# Restaurer les fonds et le stock : aucun prélèvement sans livraison possible.
 		buyer["money"] = float(buyer.get("money", 0.0)) + cost
@@ -256,10 +256,16 @@ static func monthly(state: GameState, rules: Dictionary = {}) -> void:
 			continue
 		var dest: Dictionary = state.economy["stocks"][str(t["to"])]
 		var res := str(t["resource"])
-		dest[res] = float(dest.get(res, 0.0)) + float(t["amount"])
+		# P2 : blocus maritime réduit la livraison ; escorte + `trade_losses` compensent ; chaque effet appliqué une fois.
+		var keep := 1.0
+		keep -= NavalSystem.blockade_penalty(state, str(t["to"]), rules)
+		keep += NavalSystem.escort_benefit(state, str(t["from"]), rules)
+		keep = clampf(keep, 0.0, 1.0)
+		var delivered_amount := float(t["amount"]) * keep
+		dest[res] = float(dest.get(res, 0.0)) + delivered_amount
 		t["status"] = "delivered"
 		t["delivered_turn"] = state.turn
-		arrived += float(t["amount"])
+		arrived += delivered_amount
 	if arrived > 0.0:
 		state.log_event("commerce", "Marchandises livrées ce mois : %.1f" % arrived, [])
 

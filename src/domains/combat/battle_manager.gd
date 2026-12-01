@@ -130,7 +130,23 @@ static func _tactical_unit(state: GameState, b: Dictionary, cr: Dictionary, su: 
 		"formation": formation, "pos": [0, 0], "dest": null, "order": "hold", "target": "", "build": "",
 		"status": CombatData.ACTIVE, "arrive_tick": 0, "entry": (b["sides"][side]["entry"] as Array).duplicate(),
 		"retreat_point": (b["sides"][side]["entry"] as Array).duplicate(), "last_fire_tick": -999, "quiet_ticks": 0,
-		"engaged_ticks": 0, "loss_carry": 0.0, "charge_ticks": 0, "reinforcement": false, "source_region": su["region"], "eta_ticks": 0}
+		"engaged_ticks": 0, "loss_carry": 0.0, "charge_ticks": 0, "reinforcement": false, "source_region": su["region"], "eta_ticks": 0,
+		# P2 : effets technologiques capturés UNE fois à la création de la bataille (instantané, sans double comptage).
+		"tech": _tech_snapshot(state, str(su["nation"]), kind)}
+
+
+## P2 : instantané des effets technologiques d'une nation pour cette bataille (calculé une seule fois).
+static func _tech_snapshot(state: GameState, nation: String, kind: String) -> Dictionary:
+	return {
+		"infantry_bonus": TechSystem.effect(state, nation, "infantry_bonus"),
+		"artillery_bonus": TechSystem.effect(state, nation, "artillery_bonus"),
+		"armor_bonus": TechSystem.effect(state, nation, "armor_bonus"),
+		"assault_bonus": TechSystem.effect(state, nation, "assault_bonus"),
+		"munitions_mult": TechSystem.has_multiplier(state, nation, "munitions_mult"),
+		"morale_mod": TechSystem.effect(state, nation, "morale_mod"),
+		"casualty_recovery": TechSystem.has_multiplier(state, nation, "casualty_recovery"),
+		"kind": kind,
+	}
 
 
 ## Région d'où vient un camp : origine des attaquants ; pour le défenseur, voisin ami vers sa capitale.

@@ -26,11 +26,8 @@ static func monthly(state: GameState, rules: Dictionary) -> void:
 		if total <= 0.0:
 			continue
 		var workers := DemographySystem.sector(state, nid, "industry")
-		var capacity := 0.0
-		for rid: String in state.economy["regions"]:
-			var r: Dictionary = state.economy["regions"][rid]
-			if str(r["nation"]) == nid:
-				capacity += float(r.get("industry_capacity", 0.0))
+		# P2 : `industry_mult` appliqué UNE seule fois, à la capacité industrielle effective.
+		var capacity := capacity(state, nid)
 		var available_work := workers / maxf(1.0, work_need)
 		var budget: float = minf(capacity, available_work)
 		var stocks: Dictionary = state.economy["stocks"][nid]
@@ -49,8 +46,10 @@ static func monthly(state: GameState, rules: Dictionary) -> void:
 				continue
 			var need: Dictionary = inputs.get(cat, {})
 			var feasible := share * budget
+			# P2 : `production_cost` (ex. mass_production) réduit la consommation d'intrants, appliqué une fois.
+			var prod_cost := TechSystem.has_multiplier(state, nid, "production_cost")
 			for res: String in need:
-				var required := float(need[res]) * feasible
+				var required := float(need[res]) * feasible * prod_cost
 				if required <= 0.0:
 					continue
 				var got := ResourceSystem.consume(state, nid, res, required)
@@ -65,6 +64,18 @@ static func monthly(state: GameState, rules: Dictionary) -> void:
 
 
 static func capacity(state: GameState, nid: String) -> float:
+	var cap := 0.0
+	for rid: String in state.economy["regions"]:
+		var r: Dictionary = state.economy["regions"][rid]
+		if str(r["nation"]) == nid:
+			cap += float(r.get("industry_capacity", 0.0))
+	# P2 : `industry_mult` (electrification, steel_alloys, scientific_management, chemical_industry,
+	# mass_production, synthetic_dyes, nuclear_research) multiplie la capacité industrielle, une seule fois.
+	return cap * TechSystem.has_multiplier(state, nid, "industry_mult")
+
+
+## Capacité brute sans bonus technologique (audit / comparaison).
+static func raw_capacity(state: GameState, nid: String) -> float:
 	var cap := 0.0
 	for rid: String in state.economy["regions"]:
 		var r: Dictionary = state.economy["regions"][rid]

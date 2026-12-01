@@ -68,12 +68,12 @@ static func resolve(state: GameState, world: WorldMap, rules: Dictionary, orders
 			NavalSystem.operation(state, order["nation"], str(order["fleet"]), str(order["kind"]),
 				str(order["zone"]), rules.get("phase6", {}))
 		elif order["type"] == Orders.PROPOSE_UNIVERSAL:
-			PeaceSystem.propose_universal(state, order["nation"], rules.get("phase6", {}))
+			PeaceSystem.propose_universal(state, order["nation"], rules)
 		elif order["type"] == Orders.RESPOND_UNIVERSAL:
 			var up: Dictionary = state.diplomacy.get("universal_pact", {})
 			if not up.is_empty():
 				PeaceSystem.respond_universal(state, str(up.get("proposal", "")), order["nation"],
-					bool(order.get("accept", false)), "décision du joueur", rules.get("phase6", {}))
+					bool(order.get("accept", false)), "décision du joueur", rules)
 		elif order["type"] == Orders.WITHDRAW_UNIVERSAL:
 			PeaceSystem.withdraw_universal(state)
 		elif order["type"] == Orders.POLITICAL_DECISION:

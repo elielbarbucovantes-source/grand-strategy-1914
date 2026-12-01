@@ -4,6 +4,23 @@ extends RefCounted
 ## Aucune dépendance à l'interface. Tout est déterministe et sérialisable.
 
 
+## P4 — politique de conservation mémoire diplomatique (bornée, sans amnésie).
+## Événements MAJEURS : conservés intégralement à vie (ruptures, trahisons, engagements, paix, guerres…).
+const MEMORY_MAJOR_KINDS := [
+	"treaty_broken", "alliance_betrayal", "declared_war", "peace_signed", "universal_pact",
+	"alliance_exit", "treaty_signed", "treaty_respected", "proposal_accepted", "mediation_accepted",
+	"army_surrendered", "region_lost", "government_change", "capitulation",
+]
+## Événements alimentant la réputation : toujours conservés (cohérence confiance/réputation).
+const MEMORY_REPUTATION_KINDS := [
+	"treaty_broken", "alliance_betrayal", "declared_war", "alliance_exit",
+	"treaty_signed", "treaty_respected", "proposal_accepted", "peace_signed", "mediation_accepted",
+]
+## Plafond dur d'événements DÉTAILLÉS (non majeurs) par observateur ; les plus anciens sont synthétisés.
+const MEMORY_MAX_DETAILED_DEFAULT := 240
+const MEMORY_SYNTHETIC_KIND := "memory_summary"
+
+
 static func key(a: String, b: String) -> String:
 	return a + "|" + b if a < b else b + "|" + a
 
@@ -11,6 +28,26 @@ static func key(a: String, b: String) -> String:
 static func cfg(rules: Dictionary) -> Dictionary:
 	var d: Variant = rules.get("diplomacy", {}).get("relations")
 	return d if d is Dictionary else {}
+
+
+## Fenêtre de mémoire (tours) pour les événements non majeurs ; `diplomacy.ai.memory_window_turns`.
+static func memory_window_turns(rules: Dictionary) -> int:
+	var dip: Dictionary = rules.get("diplomacy", {})
+	var ai: Dictionary = dip.get("ai", {}) if dip.get("ai", {}) is Dictionary else {}
+	return maxi(0, int(ai.get("memory_window_turns", 12)))
+
+
+static func memory_max_detailed(rules: Dictionary) -> int:
+	var c := cfg(rules)
+	return maxi(16, int(c.get("memory_max_detailed", MEMORY_MAX_DETAILED_DEFAULT)))
+
+
+static func is_major(kind: String) -> bool:
+	return MEMORY_MAJOR_KINDS.has(kind)
+
+
+static func is_reputation_kind(kind: String) -> bool:
+	return MEMORY_REPUTATION_KINDS.has(kind)
 
 
 static func ensure(state: GameState, a: String, b: String, rules: Dictionary) -> Dictionary:
@@ -52,6 +89,7 @@ static func record(state: GameState, observer: String, actor: String, kind: Stri
 	if not state.memory.has(observer):
 		state.memory[observer] = []
 	(state.memory[observer] as Array).append({"turn": state.turn, "about": actor, "kind": kind, "detail": detail})
+	prune_memory(state, observer, rules)
 	var c := cfg(rules)
 	var changes := {}
 	match kind:
@@ -76,6 +114,86 @@ static func record(state: GameState, observer: String, actor: String, kind: Stri
 		adjust(state, observer, actor, rules, changes, kind)
 
 
+## P4 — applique la politique de conservation à un observateur : borne le détail, synthétise l'ancien.
+static func prune_memory(state: GameState, observer: String, rules: Dictionary) -> void:
+	var arr: Array = state.memory.get(observer, [])
+	if arr.size() <= memory_max_detailed(rules):
+		# même sous le plafond, purge les non-majeurs hors fenêtre.
+		_trim_window(state, observer, arr, rules)
+		return
+	_trim_window(state, observer, arr, rules)
+	var arr2: Array = state.memory.get(observer, [])
+	# plafond dur : évince les plus anciens NON majeurs, les synthétise.
+	while _count_non_major(arr2) > memory_max_detailed(rules):
+		var idx := _oldest_non_major_index(arr2)
+		if idx < 0:
+			break
+		var ev: Dictionary = arr2[idx]
+		_aggregate(state, observer, ev)
+		arr2.remove_at(idx)
+	state.memory[observer] = arr2
+
+
+static func _trim_window(state: GameState, observer: String, arr: Array, rules: Dictionary) -> void:
+	var window := memory_window_turns(rules)
+	if window <= 0:
+		return
+	var cutoff := state.turn - window
+	var kept: Array = []
+	for m: Dictionary in arr:
+		var kind := str(m.get("kind", ""))
+		if kind == MEMORY_SYNTHETIC_KIND or is_major(kind) or is_reputation_kind(kind) or int(m.get("turn", 0)) >= cutoff:
+			kept.append(m)
+		else:
+			_aggregate(state, observer, m)
+	state.memory[observer] = kept
+
+
+static func _count_non_major(arr: Array) -> int:
+	var n := 0
+	for m: Dictionary in arr:
+		if not is_major(str(m.get("kind", ""))) and not is_reputation_kind(str(m.get("kind", ""))) and str(m.get("kind", "")) != MEMORY_SYNTHETIC_KIND:
+			n += 1
+	return n
+
+
+static func _oldest_non_major_index(arr: Array) -> int:
+	var best := -1
+	var best_turn := 999999999
+	for i: int in arr.size():
+		var m: Dictionary = arr[i]
+		var kind := str(m.get("kind", ""))
+		if is_major(kind) or is_reputation_kind(kind) or kind == MEMORY_SYNTHETIC_KIND:
+			continue
+		if int(m.get("turn", 0)) < best_turn:
+			best_turn = int(m.get("turn", 0))
+			best = i
+	return best
+
+
+## Synthèse : compte les événements retirés par observateur/acteur/genre (jamais supprimés).
+static func _aggregate(state: GameState, observer: String, ev: Dictionary) -> void:
+	if not (state.memory_stats is Dictionary):
+		state.memory_stats = {}
+	if not state.memory_stats.has(observer):
+		state.memory_stats[observer] = {}
+	var stats: Dictionary = state.memory_stats[observer]
+	var actor := str(ev.get("about", ""))
+	var kind := str(ev.get("kind", ""))
+	if not stats.has(actor):
+		stats[actor] = {}
+	var kinds: Dictionary = stats[actor]
+	kinds[kind] = int(kinds.get(kind, 0)) + 1
+	kinds["total"] = int(kinds.get("total", 0)) + 1
+	kinds["first_turn"] = mini(int(kinds.get("first_turn", 999999999)), int(ev.get("turn", 0)))
+	kinds["last_turn"] = maxi(int(kinds.get("last_turn", 0)), int(ev.get("turn", 0)))
+
+
+## Synthèse lisible par l'IA pour un observateur (événements anciens agrégés).
+static func memory_summary_for(state: GameState, observer: String) -> Dictionary:
+	return (state.memory_stats.get(observer, {}) as Dictionary).duplicate(true)
+
+
 static func monthly(state: GameState, rules: Dictionary) -> void:
 	var c := cfg(rules)
 	var drift: Dictionary = c.get("monthly_drift", {})
@@ -89,11 +207,28 @@ static func monthly(state: GameState, rules: Dictionary) -> void:
 				rel[dim] = clampf(float(rel[dim]) + float(drift[dim]), float(c.get("min", 0)), float(c.get("max", 100)))
 		var a := parts[0]
 		var b := parts[1]
+		var lo := float(c.get("min", 0))
 		if state.at_war(a, b):
-			rel["hostility"] = clampf(float(rel.get("hostility", 10)) + float(c.get("war_hostility_per_month", 4)), 0.0, 100.0)
-			rel["tensions"] = clampf(float(rel.get("tensions", 0)) + float(c.get("war_tensions_per_month", 6)), 0.0, 100.0)
+			# Pendant la guerre : pression hostile/tensions, mais bornée (pas de dérive non justifiée).
+			rel["hostility"] = clampf(float(rel.get("hostility", 10)) + float(c.get("war_hostility_per_month", 4)), lo, 100.0)
+			rel["tensions"] = clampf(float(rel.get("tensions", 0)) + float(c.get("war_tensions_per_month", 6)), lo, 100.0)
+		else:
+			# P1 : désescalade hors guerre — la rivalité décroît lentement, la confiance dérive
+			# doucement vers la baseline. Aucune accumulation artificielle. (Pas de reset auto des
+			# tensions ici : la désescalade post-conflit est appliquée lors de la paix signée.)
+			var rivalry_rec := float(c.get("peace_rivalry_recovery", 0.1))
+			var tension_rec := float(c.get("peace_tension_recovery", 0.2))
+			var trust_base := float(c.get("trust_baseline", 50.0))
+			var trust_pull := float(c.get("trust_toward_baseline", 0.05))
+			rel["rivalry"] = clampf(float(rel.get("rivalry", 20.0)) - rivalry_rec, lo, 100.0)
+			rel["tensions"] = clampf(float(rel.get("tensions", 0.0)) - tension_rec, lo, 100.0)
+			var tr := float(rel.get("trust", trust_base))
+			rel["trust"] = clampf(tr + (trust_base - tr) * trust_pull, lo, 100.0)
 	for nid: String in state.nation_order:
 		state.reputation[nid] = reputation(state, nid, rules)
+	# P4 : applique la conservation mémoire à tous les observateurs.
+	for observer: String in state.memory.keys():
+		prune_memory(state, observer, rules)
 
 
 ## Réputation : engagements respectés positifs, trahisons et déclarations négatives.

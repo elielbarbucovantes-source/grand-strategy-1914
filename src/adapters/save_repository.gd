@@ -22,7 +22,7 @@ const FORMAT := "gs1914.save"
 ## messages, wars et mémoire existants sont conservés tels quels.
 ## Version 6 (Phase IV) : état du réseau de transport (conditions, flux, réparations).
 ## Version 5 MIGRÉE sans perte : le champ absent est initialisé à vide, tout le reste est conservé.
-const FORMAT_VERSION := 9  # 9 : politique/victoire/ponts/multijoueur Phase VII
+const FORMAT_VERSION := 10  # 10 : mémoire diplomatique bornée + synthèse (P4) ; 9 : Phase VII
 const ENGINE := "Godot 4.7.2"
 
 ## T3 : l'analyseur décimal de Godot 4.7 n'est pas correctement arrondi (p.ex. la chaîne
@@ -114,6 +114,8 @@ static func load_save(path: String, world: WorldMap, rules: Dictionary) -> Dicti
 		return {"error": "sauvegarde de l'ancien format (version 1, antérieure à la refonte de la mobilisation) : "
 			+ "migration impossible de façon fiable (réservoirs non échelonnés, données historiques corrigées, pertes non comptabilisées). "
 			+ "Commencez une nouvelle partie."}
+	if int(env.get("format_version", -1)) == 9:
+		return _load_v9(env, world, rules)
 	if int(env.get("format_version", -1)) == 8:
 		return _load_v8(env, world, rules)
 	if int(env.get("format_version", -1)) == 7:
@@ -165,6 +167,28 @@ static func _ensure_economy(state: GameState, rules: Dictionary) -> void:
 	if state.economy is Dictionary and not (state.economy.get("regions") as Dictionary).is_empty():
 		return
 	EconomySystem.initialize(state, rules)
+
+
+## Migration v9 -> v10 (P4 mémoire bornée) : `memory_stats` absent → vide ; `memory` conservée ;
+## empreinte calculée sans le nouveau champ. Sauvegardes v9 pleinement lisibles.
+static func _load_v9(env: Dictionary, world: WorldMap, rules: Dictionary) -> Dictionary:
+	if int(env.get("rules_format_version", -1)) != int(rules.get("format_version", 0)):
+		return {"error": "version des règles incompatible"}
+	if env.get("world_sha256", "") != world.source_sha256:
+		return {"error": "données cartographiques différentes de celles de la sauvegarde"}
+	if not (env.get("state") is Dictionary):
+		return {"error": "état absent"}
+	var state := GameState.from_dict(env["state"])
+	var d := state.to_dict()
+	d["format_version"] = 9
+	d.erase("memory_stats")
+	var once := JSON.stringify(d, "", true, true)
+	if JSON.stringify(JSON.parse_string(once), "", true, true).sha256_text() != env.get("state_sha256", ""):
+		return {"error": "sauvegarde corrompue (empreinte de l'état invalide)"}
+	if not (state.memory_stats is Dictionary):
+		state.memory_stats = {}
+	PersonalitySystem.ensure(state)
+	return {"state": state, "migrated_from": 9}
 
 
 ## Migration v8 -> v9 (Phase VII) : mêmes contrôles, empreinte calculée sans les nouveaux champs.

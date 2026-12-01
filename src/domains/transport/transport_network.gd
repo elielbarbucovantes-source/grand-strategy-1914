@@ -67,7 +67,7 @@ static func set_condition(state: GameState, lid: String, value: String, reason: 
 	state.log_event("transport", "Liaison %s : %s." % [lid, value], [])
 
 
-static func available(state: GameState, net: TransportNetwork, lid: String) -> int:
+static func available(state: GameState, net: TransportNetwork, lid: String, nation: String = "") -> int:
 	var l: Dictionary = net.links.get(lid, {})
 	if l.is_empty():
 		return 0
@@ -75,11 +75,28 @@ static func available(state: GameState, net: TransportNetwork, lid: String) -> i
 	if c == "interrupted":
 		return 0
 	var factor := 0.5 if c == "degraded" else 1.0
-	return maxi(0, int(int(l["capacity"]) * factor) - int(state.transport.get("usage", {}).get(lid, 0)))
+	var base: float = float(l["capacity"]) * factor
+	# P2 : `rail_capacity` augmente la capacité ferroviaire de la nation, appliqué une seule fois.
+	if nation != "" and str(l.get("mode", "")) == "rail":
+		base *= rail_capacity_multiplier(state, nation)
+	return maxi(0, int(base) - int(state.transport.get("usage", {}).get(lid, 0)))
 
 
-static func consume(state: GameState, net: TransportNetwork, lid: String, amount: int) -> bool:
-	if available(state, net, lid) < amount:
+## P2 : multiplicateurs technologiques logistiques (lecture centralisée, sans double comptage).
+static func rail_capacity_multiplier(state: GameState, nation: String) -> float:
+	return TechSystem.has_multiplier(state, nation, "rail_capacity")
+
+
+static func logistics_multiplier(state: GameState, nation: String) -> float:
+	return TechSystem.has_multiplier(state, nation, "logistics_efficiency")
+
+
+static func road_speed_multiplier(state: GameState, nation: String) -> float:
+	return TechSystem.has_multiplier(state, nation, "road_speed")
+
+
+static func consume(state: GameState, net: TransportNetwork, lid: String, amount: int, nation: String = "") -> bool:
+	if available(state, net, lid, nation) < amount:
 		return false
 	ensure_state(state)
 	var u: Dictionary = state.transport["usage"]

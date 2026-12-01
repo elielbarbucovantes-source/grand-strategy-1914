@@ -57,8 +57,12 @@ static func reconnaissance(state: GameState, t: TechSystem, nid: String, target_
 	var bases: Array = state.tech["air"]["bases"][nid]
 	if bases.is_empty():
 		return {"ok": false, "reason": "aucune base aérienne"}
-	var range := float(cfg.get("base_range_km", 150)) + TechSystem.effect(state, nid, "air_range")
-	var accuracy := float(cfg.get("recon_accuracy", 0.3)) + minf(float(available) * float(cfg.get("recon_per_aircraft", 0.02)), 0.3)
+	# P2 : `air_range`, `air_speed`, `air_detection`, `recon_accuracy`, `air_capacity` appliqués une seule fois.
+	var range := (float(cfg.get("base_range_km", 150)) + TechSystem.effect(state, nid, "air_range")) \
+		* TechSystem.has_multiplier(state, nid, "air_speed")
+	var available_total := float(available) + TechSystem.effect(state, nid, "air_capacity")
+	var accuracy := float(cfg.get("recon_accuracy", 0.3)) + minf(available_total * float(cfg.get("recon_per_aircraft", 0.02)), 0.3) \
+		+ TechSystem.effect(state, nid, "recon_accuracy") + TechSystem.effect(state, nid, "air_detection")
 	var target_nation := str(state.regions[target_rid]["controller"])
 	# Renseignement daté et imparfait, injecté dans le système existant.
 	if not state.tech["intel"].has(nid):
