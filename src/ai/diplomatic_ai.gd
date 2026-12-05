@@ -44,6 +44,25 @@ static func _score(view: Dictionary, other: String, rules: Dictionary) -> float:
 		- (25.0 if _betrayed(view, other) else 0.0)
 
 
+## Rapport de force public (rang/score du classement déjà affiché au joueur).
+static func _power_ratio(view: Dictionary, me: String, other: String) -> float:
+	var scores: Dictionary = view.get("power_scores", {})
+	if not scores.has(me) or not scores.has(other):
+		return 0.5
+	var mine := maxf(1.0, float(scores[me]))
+	return clampf(mine / maxf(1.0, float(scores[other])), 0.2, 2.5)
+
+
+## Préférence de partenaire dérivée de la vue filtrée (pas d'état caché).
+static func _identity_partner(view: Dictionary, me: String, other: String, rules: Dictionary) -> float:
+	var own := NationalIdentity.of_view(view, me, rules)
+	var peer := NationalIdentity.of_view(view, other, rules)
+	var score := float(own["maritime"]) * float(peer["maritime"]) * 2.0
+	score += float(own["continental"]) * float(peer["continental"]) * 2.0
+	score -= float(own["vulnerable"]) * float(peer["continental"]) * 1.5
+	return snappedf(score, 0.01)
+
+
 static func at_war(view: Dictionary, other: String) -> bool:
 	for w: Dictionary in view.get("wars", []):
 		if (str(w["a"]) == str(view["nation"]) and str(w["b"]) == other) \
@@ -60,9 +79,14 @@ static func decide(view: Dictionary, world: WorldMap, rules: Dictionary) -> Arra
 	var responses := 0
 	var initiatives := 0
 	var max_resp := int(c.get("max_responses_per_turn", 3))
-	var max_init := int(c.get("max_initiatives_per_turn", 2))
+	# MATURITY 04 : `initiative` redevient un TEMPO décisionnel (jamais un tirage).
+	# Les budgets dédiés (guerre, rupture) ne sont pas affectés.
+	var base_init := int(c.get("max_initiatives_per_turn", 2))
+	var max_init := maxi(1, mini(base_init, roundi(float(base_init) * clampf(float(p.get("initiative", 0.4)), 0.2, 1.0))))
 	var accept_th := float(c.get("accept_trust_threshold", 55))
-	var refuse_th := float(c.get("refuse_hostility_threshold", 60))
+	# `hostility_bias` module directement la tolérance à l'hostilité, au lieu d'être
+	# absorbé dans le scalaire `_score` : cautious et honourable se distinguent enfin.
+	var refuse_th := float(c.get("refuse_hostility_threshold", 60)) - float(p.get("hostility_bias", 0.0)) * 0.5
 	var counter_th := float(c.get("counter_probability_threshold", 55))
 
 	# 1. Réponses aux propositions reçues (ordonnées par identifiant : déterministe).
@@ -143,6 +167,9 @@ static func decide(view: Dictionary, world: WorldMap, rules: Dictionary) -> Arra
 			if recently_refused:
 				continue
 			var s := _score(view, other, rules)
+			# MATURITY 04 : complémentarité structurelle (maritime/continental, vulnérabilité).
+			var identity := _identity_partner(view, me, other, rules)
+			s += identity * 6.0
 			if s > best_score and s >= accept_th - 15.0:
 				best = other
 				best_score = s
@@ -321,7 +348,9 @@ static func war_decision(view: Dictionary, rules: Dictionary, nid: String) -> Di
 		if _allies(view, nid).has(other):
 			continue  # un engagement empêche l'agression, sauf trahison explicite
 		var allies := _allies(view, other).size()
-		var risk := 1.0 + float(allies) * 0.35
+		# MATURITY 04 : le rapport de force réel (classement public) complète le nombre d'alliés.
+		var relative := _power_ratio(view, nid, other)
+		var risk := 1.0 + float(allies) * 0.35 + (1.0 - relative) * 0.8
 		var noise := ControlledVariation.from_view(view, "war", nid + "|" + other) * 8.0
 		var score := rivalry * 0.6 + tension * 0.25 + hostility * 0.15 \
 			+ likelihood * 20.0 + noise - risk * 9.0
@@ -369,7 +398,11 @@ static func _betrayal_reason(view: Dictionary, rules: Dictionary, p: Dictionary,
 	var total := 0.0
 	for v: float in dep.values():
 		total += v
-	if total > 0.0 and float(dep.get(other, 0.0)) / total >= float(r.get("dependence_share", 0.6)) \
+	# MATURITY 04 : une dépendance réelle envers un allié est un motif de diversification,
+	# pondéré par le rapport de force (un État dépendant d'un partenairesolide réévalue).
+	var exposure := float(dep.get(other, 0.0)) / maxf(1.0, total)
+	exposure *= clampf(1.4 - _power_ratio(view, me, other), 0.4, 1.4)
+	if total > 0.0 and exposure >= float(r.get("dependence_share", 0.6)) \
 		and reputation < 0.7 and warlike >= 0.5:
 		return "dépendance commerciale excessive"
 	# Motif 5 : divergence stratégique — l'allié combat un État en qui j'ai confiance.

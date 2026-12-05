@@ -48,10 +48,22 @@ static func monthly(state: GameState, nid: String, rules: Dictionary) -> void:
 		p["war_support"] = _clamp(float(p["war_support"]) - 0.5, cfg)
 		p["social_tension"] = _clamp(float(p["social_tension"]) + 0.4, cfg)
 	# Satisfaction des groupes influencée par la stabilité et la tensions.
+	var satisfaction_sum := 0.0
+	var group_n := 0
 	for gid: String in p["groups"]:
 		var g: Dictionary = p["groups"][gid]
 		var target := 50.0 + (float(p["stability"]) - 50.0) * 0.4 - tension * 0.2
 		g["satisfaction"] = _clamp(float(g["satisfaction"]) * 0.8 + target * 0.2, cfg)
+		satisfaction_sum += float(g["satisfaction"])
+		group_n += 1
+	# MATURITY 04 : la confiance institutions n'est plus une constante ; elle suit la
+	# satisfaction observée des groupes, avec une inertie lente et bornée.
+	if group_n > 0:
+		var target_trust := satisfaction_sum / float(group_n)
+		var trust := float(p.get("institution_trust", 60.0))
+		# MATURITY 04 : inertie lente (0,004) pour préserver les différences institutionnelles
+		# initiales sur des campagnes longues, sans figer la confiance.
+		p["institution_trust"] = _clamp(trust + (target_trust - trust) * 0.004, cfg)
 	# Crise intérieure.
 	_update_crisis(state, nid, p, cfg)
 

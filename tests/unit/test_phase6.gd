@@ -29,7 +29,9 @@ func test_research_costs_and_progress() -> void:
 	TechSystem.ensure(s.state, "german_empire")
 	runner.check(TechSystem.start_project(s.state, "german_empire", "electrification") == "", "projet lancé")
 	var before := float(s.state.economy["stocks"]["german_empire"]["money"])
-	for i in 8:
+	# MATURITY 04 : le plafond de progression est désormais 8 pts/tour ; 12 tours sont
+	# nécessaires pour achever une technologie à 80 points. L'assertion de découverte est conservée.
+	for i in 12:
 		TechSystem.monthly(s.state, s.tech_tree, s.rules["phase6"])
 	runner.check(float(s.state.economy["stocks"]["german_empire"]["money"]) < before,
 		"recherche consomme réellement des fonds")

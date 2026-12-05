@@ -16,6 +16,8 @@ static func decide(state: GameState, net: TransportNetwork, rules: Dictionary, n
 	var out: Array = []
 	var model: Dictionary = rules.get("economy_model", {})
 	var p := personality(state, nid, rules)
+	# MATURITY 04 : l'identité dérivée module les préférences, pas les stocks ni les coûts.
+	var ident := NationalIdentity.of(state, nid, rules)
 	var cfg: Dictionary = model.get("ai", {})
 	var max_alloc := int(cfg.get("max_allocation_changes_per_month", 1))
 	var max_trade := int(cfg.get("max_trade_orders_per_month", 2))
@@ -27,11 +29,16 @@ static func decide(state: GameState, net: TransportNetwork, rules: Dictionary, n
 	var mil := float(p.get("military", 0.2))
 	var heavy := float(p.get("heavy", 0.2))
 	var civ := float(p.get("manufacturing", 0.2)) + float(p.get("agriculture", 0.2))
-	var weights := {"industrie_militaire_terrestre": mil + heavy * 0.5,
-		"munitions_et_equipements": mil * 0.5 + heavy * 0.3,
+	# Une identité maritime renforce la priorité navale ; une identité industrielle
+	# renforce la munition ; un État vulnérable renforce la priorité militaire.
+	var naval_bias := maxf(0.0, float(ident["maritime"]))
+	var industry_bias := maxf(0.0, float(ident["industrial"]))
+	var vulnerable_bias := maxf(0.0, float(ident["vulnerable"]))
+	var weights := {"industrie_militaire_terrestre": mil + heavy * 0.5 + vulnerable_bias * 0.25,
+		"munitions_et_equipements": mil * 0.5 + heavy * 0.3 + industry_bias * 0.2,
 		"industrie_civile": civ + 0.1,
 		"industrie_aeronautique": heavy * 0.2 + 0.05,
-		"industrie_navale": 0.05}
+		"industrie_navale": 0.05 + naval_bias * 0.35}
 	# Réaction à une pénurie de grain : renforcer l'industrie civile ( transformation agricole ).
 	var stocks: Dictionary = state.economy["stocks"].get(nid, {})
 	if float(stocks.get("grain", 0.0)) < 10.0:
@@ -39,8 +46,16 @@ static func decide(state: GameState, net: TransportNetwork, rules: Dictionary, n
 	var total := 0.0
 	for v: float in weights.values():
 		total += v
-	for cat: String in weights:
-		target[cat] = roundf(100.0 * float(weights[cat]) / maxf(0.0001, total))
+	var cats: Array = weights.keys()
+	cats.sort()  # ordre stable : la correction d'arrondi porte toujours sur la même catégorie
+	var allocated := 0.0
+	for i: int in cats.size():
+		var cat := str(cats[i])
+		if i == cats.size() - 1:
+			target[cat] = maxf(0.0, 100.0 - allocated)
+		else:
+			target[cat] = roundf(100.0 * float(weights[cat]) / maxf(0.0001, total))
+			allocated += float(target[cat])
 	var changed := false
 	for cat: String in target:
 		if absf(float(current.get(cat, -1)) - float(target[cat])) > 2.0:
@@ -58,8 +73,8 @@ static func decide(state: GameState, net: TransportNetwork, rules: Dictionary, n
 	if funds >= float(inv_cfg.get("money_per_rate_point", 8.0)) and max_invest > 0:
 		var choice := ResourceSystem.best_investment(state, nid, model, focus)
 		if not choice.is_empty():
-			var rate := 0.15
-			if float(p.get("heavy", 0.2)) >= 0.28:
+			var rate := 0.15 + maxf(0.0, float(ident["resource"])) * 0.10
+			if float(p.get("heavy", 0.2)) >= 0.28 or float(ident["industrial"]) > 0.4:
 				rate = 0.25
 			elif funds < 30.0:
 				rate = 0.08

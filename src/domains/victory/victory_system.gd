@@ -34,7 +34,7 @@ static func hdi(state: GameState, nid: String, rules: Dictionary) -> Dictionary:
 		if str(r["nation"]) == nid:
 			pop += int(r.get("population", 0))
 			n += 1
-			food += float(r.get("food_ratio", 1.0))
+			food += DemographySystem.food_ratio(r)
 	var avg_food := 1.0
 	if n > 0:
 		avg_food = food / float(n)
@@ -44,9 +44,17 @@ static func hdi(state: GameState, nid: String, rules: Dictionary) -> Dictionary:
 	# `life/85` : normalisé sur l'espérance de vie max plausible ; une nation en paix et bien nourrie reste <1
 	# (honnêteté : pas de victoire artificielle). `education` croît avec les technologies + l'instruction.
 	var education := 0.2 + float(state.tech["known"].get(nid, []).size()) * 0.02
-	# Revenu PAR HABITANT : un stock monétaire brut ne doit pas donner une victoire artificielle.
-	var income := (industry * 0.5 + float(state.economy["stocks"].get(nid, {}).get("money", 0.0)) * 0.001) \
-		/ maxf(1.0, float(pop) / 1000000.0)
+	# MATURITY 04 : le revenu HDI mesure la capacité économique RÉELLE par habitant,
+	# pas un stock monétaire cumulé proportionnel à la population (qui saturait à 1 pour tous).
+	# La fiscalité mensuelle dérivée du travail et de l'industrie sert de flux de référence.
+	var fiscal: Dictionary = (rules.get("economy_model", {}) as Dictionary).get("fiscal", {})
+	var workers := 0.0
+	for w: float in DemographySystem.summary(state, nid).get("workforce", {}).values():
+		workers += w
+	var annual_flow := (workers * float(fiscal.get("money_per_worker", 0.00002)) \
+		+ industry * float(fiscal.get("money_per_industry", 0.5))) \
+		* (1.0 - float(fiscal.get("maintenance_share", 0.15))) * 12.0
+	var income := (industry * 0.35 + annual_flow * 0.001) / maxf(1.0, float(pop) / 1000000.0)
 	var score := (clampf(life / 85.0, 0.0, 1.0) + clampf(education, 0.0, 1.0)
 		+ clampf(income / 2.0, 0.0, 1.0) + clampf(avg_food, 0.0, 1.2) / 1.2
 		+ float(p["institution_trust"]) / 100.0) / 5.0

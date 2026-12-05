@@ -3,17 +3,17 @@
   "format_version": 1,
   "_statut": "Phase VI : parametres de simulation PROPOSES, non des faits historiques.",
   "research": {
-    "science_from_industry": 0.15,
-    "science_from_workforce": 0.00002,
+    "science_from_industry": 0.35,
+    "science_from_workforce": 0.000004,
     "science_per_turn_base": 0.5,
     "resource_cost_per_point": {"money": 2.0},
     "max_projects_per_nation": 3,
-    "max_progress_per_turn": 20.0,
+    "max_progress_per_turn": 8.0,
     "diffusion_cost_factor": 0.6,
     "capture_cost_factor": 0.4,
-    "transfer_months": 2,
-    "donor_share": 0.5,
-    "min_industry_for_transfer": 0.5
+    "transfer_months": 6,
+    "donor_share": 0.0,
+    "min_industry_for_transfer": 1.0
   },
   "communications": {
     "base_protection": 0,

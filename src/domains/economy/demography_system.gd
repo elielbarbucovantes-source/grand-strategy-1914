@@ -18,6 +18,16 @@ static func init_from_baseline(state: GameState, baseline: Dictionary, rules: Di
 			sectors[s] = float(sectors.get(s, 0.0)) + float(r["sectors"][s])
 
 
+## MATURITY 04 — sécurité alimentaire dérivée à la volée des gisements de grain réels.
+## Calculée (non stockée) pour rester identique après sauvegarde/migration des anciens formats.
+static func food_ratio(r: Dictionary) -> float:
+	if r.has("food_ratio"):
+		return float(r["food_ratio"])
+	var grain := float((r.get("deposits", {}) as Dictionary).get("grain", 0.0))
+	var pop_region := maxf(1.0, float(r.get("population", 1.0)))
+	return clampf(0.85 + grain / (pop_region / 1000000.0) * 0.05, 0.6, 1.15)
+
+
 static func monthly(state: GameState, rules: Dictionary) -> void:
 	var cfg: Dictionary = rules.get("population", {})
 	var active := float(cfg.get("active_share", 0.52))
@@ -31,7 +41,7 @@ static func monthly(state: GameState, rules: Dictionary) -> void:
 		var birth := float(cfg.get("birth_rate_per_1000", 24)) / 1000.0
 		var death := float(cfg.get("death_rate_per_1000", 18)) / 1000.0
 		var factor := 1.0
-		var food: float = float(r.get("food_ratio", 1.0))
+		var food: float = food_ratio(r)
 		if food < 1.0:
 			factor = 0.6 + 0.4 * food
 			death += (1.0 - food) * 0.02

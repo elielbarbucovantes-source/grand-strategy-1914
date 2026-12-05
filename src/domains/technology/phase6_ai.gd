@@ -27,18 +27,35 @@ static func _profile_key(domain: String) -> String:
 
 
 ## Poids de recherche d'un domaine pour un profil : clé mappée, repli `research`, repli 0.2.
-static func _domain_weight(p: Dictionary, domain: String) -> float:
+static func _domain_weight(p: Dictionary, domain: String, ident: Dictionary = {}) -> float:
 	var key := _profile_key(domain)
+	var base := 0.2
 	if p.has(key):
-		return float(p[key])
-	if p.has("research"):
-		return float(p["research"])
-	return 0.2
+		base = float(p[key])
+	elif p.has("research"):
+		base = float(p["research"])
+	if ident.is_empty():
+		return base
+	# Préférences dérivées de l'identité : industrie → recherche civile, maritime → naval,
+	# ressources → énergie/métallurgie, vulnérabilité → armement. Borné à ±0,2.
+	var bias := 0.0
+	if key == "research":
+		bias = float(ident.get("industrial", 0.0)) * 0.20
+	elif key == "naval":
+		bias = float(ident.get("maritime", 0.0)) * 0.20
+	elif domain in ["énergie", "métallurgie"]:
+		bias = float(ident.get("resource", 0.0)) * 0.20
+	elif domain == "armement_terrestre":
+		bias = float(ident.get("vulnerable", 0.0)) * 0.20
+	return clampf(base + bias, 0.0, 1.0)
 
 
 static func decide(state: GameState, t: TechSystem, rules: Dictionary, nid: String) -> Array:
 	var out: Array = []
 	var p := personality(state, nid, rules)
+	# MATURITY 04 : l'identité nationale module la priorité des domaines, sans modifier
+	# les coûts, prérequis, effets ni le cache TechSystem.
+	var ident := NationalIdentity.of(state, nid, rules)
 	var cfg: Dictionary = (rules.get("phase6", {}) as Dictionary) if rules.has("phase6") else rules
 	# 1. Recherche : choisir une technologie réalisable selon la personnalité.
 	var max_research := int(cfg.get("ai", {}).get("max_research_projects", 2))
@@ -50,7 +67,7 @@ static func decide(state: GameState, t: TechSystem, rules: Dictionary, nid: Stri
 	# (research/air/naval/comms). Les profils nationaux (scientist/naval/air/balanced) sont réellement lus.
 	var scored: Array = []
 	for tech: Dictionary in candidates:
-		var weight := _domain_weight(p, str(tech["domain"]))
+		var weight := _domain_weight(p, str(tech["domain"]), ident)
 		var jitter := ControlledVariation.jitter(state, "research", nid + "|" + str(tech["id"]))
 		scored.append([tech, weight + jitter * 0.15])
 	scored.sort_custom(func(a: Array, b: Array) -> bool:
@@ -64,7 +81,7 @@ static func decide(state: GameState, t: TechSystem, rules: Dictionary, nid: Stri
 	for tech: Dictionary in candidates:
 		if active + started >= max_research:
 			break
-		var weight := _domain_weight(p, str(tech["domain"]))
+		var weight := _domain_weight(p, str(tech["domain"]), ident)
 		if weight < 0.15:
 			continue
 		if TechSystem.can_research(state, t, nid, str(tech["id"])) != "":

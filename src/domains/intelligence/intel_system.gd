@@ -108,6 +108,7 @@ static func view_for(state: GameState, world: WorldMap, nation: String, rules: D
 		# et crises concernant ce gouvernement. Aucun volume militaire foreign n'est révélé.
 		"relations": _own_relations(state, nation),
 		"reputation": (state.reputation as Dictionary).duplicate(true),
+		"power_scores": (state.power.get("scores", {}) as Dictionary).duplicate(true),
 		"personality": str(state.personalities.get(nation, "cautious")),
 		"alliances": (state.diplomacy.get("alliances", []) as Array).filter(func(a: Dictionary) -> bool:
 			return (a["members"] as Array).has(nation) or (a.get("status", "")) == "active").duplicate(true),
