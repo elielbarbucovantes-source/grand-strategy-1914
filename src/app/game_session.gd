@@ -177,13 +177,32 @@ func queue_order(order: Dictionary) -> String:
 				if reason == "":
 					reason = MarketSystem.validate(state, transport_network, rules, order)
 		Orders.INVEST_RESOURCE:
-			reason = ResourceSystem.validate_invest(state, str(order.get("region", "")),
-				str(order.get("resource", "")), float(order.get("amount", 0)))
-			if reason == "":
-				ResourceSystem.invest(state, str(order.get("region", "")),
-					str(order.get("resource", "")), float(order.get("amount", 0)),
-					rules, order["nation"])
-				return ""  # effet immédiat, rien à mettre en attente
+			# MATURITY 05 : authenticité, propriété du gisement, quota mensuel et retour
+			# réel de l'investissement (plus de faux « ordre préparé »).
+			if str(order.get("nation", "")) != state.player_nation:
+				reason = "ordre émis au nom d'un autre pays"
+			else:
+				var rid := str(order.get("region", ""))
+				var region: Dictionary = state.economy["regions"].get(rid, {})
+				if str(region.get("nation", "")) != state.player_nation:
+					reason = "gisement étranger : investissement impossible"
+				else:
+					var limit := int((rules.get("economy_model", {}) as Dictionary).get("resources_model", {}).get("investment", {}).get("max_investments_per_nation_per_turn", 2))
+					var used := int(state.power.get("invest_count", {}).get(state.player_nation, 0))
+					if used >= limit:
+						reason = "quota mensuel d'investissement atteint"
+					else:
+						reason = ResourceSystem.validate_invest(state, rid,
+							str(order.get("resource", "")), float(order.get("amount", 0)))
+						if reason == "":
+							reason = ResourceSystem.invest(state, rid,
+								str(order.get("resource", "")), float(order.get("amount", 0)),
+								rules, state.player_nation)
+						if reason == "":
+							var counts: Dictionary = state.power.get("invest_count", {})
+							counts[state.player_nation] = used + 1
+							state.power["invest_count"] = counts
+							return ""  # effet immédiat, rien à mettre en attente
 		_:
 			reason = DiplomacySystem.validate(state, order, rules)
 	if reason != "":
@@ -225,6 +244,10 @@ func end_turn() -> Dictionary:
 		orders[nid].append_array(EconomicAI.decide(state, transport_network, rules, nid))
 		orders[nid].append_array(Phase6AI.decide(state, tech_tree, rules, nid))
 		orders[nid].append_array(PoliticalAI.decide(state, nid, rules.get("phase7", {})))
+	# MATURITY 05 : quota d'investissement joueur réinitialisé chaque mois sans nouvel état
+	# sérialisé (state.power est déjà persistant, la clé est tolérée par les anciennes sauvegardes).
+	if state.power.has("invest_count"):
+		state.power.erase("invest_count")
 	last_report = TurnResolver.resolve(state, world, rules, orders)
 	var phase7: Dictionary = rules.get("phase7", {})
 	for nid: String in state.nation_order:

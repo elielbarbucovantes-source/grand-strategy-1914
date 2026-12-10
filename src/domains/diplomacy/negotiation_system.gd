@@ -136,11 +136,15 @@ static func expire(state: GameState) -> void:
 			(p["history"] as Array).append({"turn": state.turn, "action": "expired", "by": "system"})
 
 
-static func message(state: GameState, order: Dictionary) -> void:
+static func message(state: GameState, order: Dictionary, rules: Dictionary = {}) -> void:
 	var to: Variant = order.get("to", [])
 	var recipients: Array = to if to is Array else [to]
 	state.messages.append({"turn": state.turn, "channel": order.get("channel", "public"),
 		"from": order["nation"], "to": recipients.duplicate(true), "text": str(order.get("text", ""))})
+	# MATURITY 05 : un message public est un geste diplomatique observable.
+	for dest: String in recipients:
+		var gain := float(cfg(rules).get("message_cooperation", 1.0)) if str(order.get("channel", "public")) == "public" else 0.5
+		RelationsSystem.adjust(state, dest, str(order["nation"]), rules, {"cooperation": gain}, "message_sent")
 
 
 static func visible_messages(state: GameState, nation: String) -> Array:

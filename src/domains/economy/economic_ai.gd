@@ -114,13 +114,12 @@ static func decide(state: GameState, net: TransportNetwork, rules: Dictionary, n
 			var other := str(cand_entry[0])
 			if other == nid or state.at_war(nid, other):
 				continue
-			if float(state.economy["stocks"].get(other, {}).get(res, 0.0)) < amount + 2.0:
-				continue
-			# STABILIZATION 01 : importer = proposer un achat au partenaire. L'IA ne prélève
-			# jamais le stock d'autrui ; elle attend le consentement de l'exportateur.
+			# MATURITY 05 : l'IA ne lit PAS le stock privé d'autrui et ne pré-valide pas
+			# une demande d'achat. Elle exprime un besoin ; l'exportateur décide ensuite
+			# selon ses propres stocks et consentements (MarketSystem).
 			var request := {"type": Orders.PROPOSE_AGREEMENT, "nation": nid, "to": [other],
 				"kind": "trade", "terms": {"request": "purchase", "resource": res, "amount": amount}}
-			if MarketSystem.validate_request(state, net, rules, request, route_cache) == "":
+			if MarketSystem.validate_request_public(state, net, rules, request, route_cache) == "":
 				out.append(request)
 				trade_orders += 1
 				break

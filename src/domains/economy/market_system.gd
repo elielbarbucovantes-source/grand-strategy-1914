@@ -143,6 +143,37 @@ static func validate_request(state: GameState, net: TransportNetwork, rules: Dic
 	return validate_core(state, net, rules, fake, cache)
 
 
+## MATURITY 05 : validation PUBLIQUE d'une demande d'achat — pas de lecture du stock
+## de l'exportateur. Le consentement et le stock sont vérifiés à l'expédition par l'exportateur.
+static func validate_request_public(state: GameState, net: TransportNetwork, rules: Dictionary,
+		order: Dictionary, cache: Dictionary = {}) -> String:
+	var to := str(order.get("nation", ""))
+	var terms: Dictionary = order.get("terms", {})
+	var from := str((order["to"] as Array)[0])
+	var res := str(terms.get("resource", ""))
+	var amount := float(terms.get("amount", 0))
+	if not state.nations.has(from) or not state.nations.has(to) or from == to or amount <= 0.0:
+		return "demande commerciale invalide"
+	if state.at_war(from, to):
+		return "commerce impossible en guerre"
+	if not (state.economy.get("resources", []) as Array).has(res) and not ((rules.get("economy_model", {}) as Dictionary).get("resources", []) as Array).has(res):
+		return "ressource inconnue"
+	var cfg := cfg(rules)
+	var imports := _arrived_this_turn(state, to)
+	if imports >= int(cfg.get("max_imports_per_nation_per_month", 6)):
+		return "quota d'importations atteint"
+	var cost := unit_price(res, rules) * amount
+	var buyer: Dictionary = state.economy["stocks"].get(to, {})
+	if float(buyer.get("money", 0.0)) + 0.000001 < cost:
+		return "fonds insuffisants pour l'importation"
+	var fake := {"nation": from, "from": from, "to": to, "resource": res, "amount": amount}
+	if bool(cfg.get("require_transport_route", true)):
+		var r := route_for(state, net, rules, fake, cache)
+		if not bool(r.get("ok", false)):
+			return "aucun itinéraire commercial disponible"
+	return ""
+
+
 static func validate_core(state: GameState, net: TransportNetwork, rules: Dictionary,
 		order: Dictionary, cache: Dictionary = {}) -> String:
 	var from := str(order.get("from", order.get("nation", "")))

@@ -64,7 +64,7 @@ static func resolve(state: GameState, orders: Array, rules: Dictionary = {}) -> 
 	for order: Dictionary in orders:
 		match order["type"]:
 			Orders.SEND_MESSAGE:
-				NegotiationSystem.message(state, order)
+				NegotiationSystem.message(state, order, rules)
 			Orders.BREAK_TREATY:
 				_break(state, order, rules)
 			Orders.WITHDRAW_PROPOSAL:

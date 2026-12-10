@@ -169,7 +169,7 @@ static func decide(view: Dictionary, world: WorldMap, rules: Dictionary) -> Arra
 			var s := _score(view, other, rules)
 			# MATURITY 04 : complémentarité structurelle (maritime/continental, vulnérabilité).
 			var identity := _identity_partner(view, me, other, rules)
-			s += identity * 6.0
+			s += identity * 2.0
 			if s > best_score and s >= accept_th - 15.0:
 				best = other
 				best_score = s

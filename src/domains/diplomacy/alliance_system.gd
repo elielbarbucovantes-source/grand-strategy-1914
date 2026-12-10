@@ -63,7 +63,10 @@ static func create(state: GameState, proposal: Dictionary, rules: Dictionary) ->
 		return {}
 	var kind := str(proposal["kind"])
 	var tcfg := type_cfg(rules, kind)
-	var duration := int(tcfg.get("duration_turns", cfg(rules).get("default_duration_turns", 24)))
+	# MATURITY 05 : une contre-proposition peut fixer une durée explicite.
+	var terms_cfg: Dictionary = proposal.get("terms", {})
+	var duration := int(terms_cfg.get("duration", tcfg.get("duration_turns",
+		cfg(rules).get("default_duration_turns", 24))))
 	var members: Array = (proposal["to"] as Array).duplicate(true)
 	members.append(str(proposal["from"]))
 	var term_val: Variant = proposal.get("terms")

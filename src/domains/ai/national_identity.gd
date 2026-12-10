@@ -86,21 +86,10 @@ static func of(state: GameState, nid: String, rules: Dictionary) -> Dictionary:
 ## en compte — aucun stock, effectif ou secret n'est révélé.
 static func of_view(view: Dictionary, nid: String, rules: Dictionary) -> Dictionary:
 	if str(view.get("nation", "")) == nid and view.has("own_forces"):
-		# Les décisions IA reçoivent une vue, pas un GameState : on reconstruit les tendances
-		# à partir des champs publics de cette même vue.
-		var own := {
-			"nation": nid,
-			"ports": 0,
-			"deposits": 0.0,
-			"population_m": 0.0,
-			"industry_per_capita": 0.0,
-			"industrial": 0.0,
-			"maritime": 0.0,
-			"resource": 0.0,
-			"continental": 0.0,
-			"vulnerable": 0.0,
-			"research": 0.0
-		}
+		# MATURITY 05 : on PART de l'identité structurelle (publique), puis on n'écrase
+		# que les deux composantes réellement observées dans la vue. Les champs maritimes
+		# et continentaux ne sont plus artificiellement mis à zéro.
+		var own := (baseline_identity(nid) as Dictionary).duplicate(true)
 		var forced: Dictionary = view.get("own_forces", {})
 		var soldiers := int(forced.get("present_in_units", 0)) + int(forced.get("present_services", 0))
 		own["vulnerable"] = clampf(0.9 - log(float(soldiers) + 1.0) / 15.0, -1.0, 1.0)

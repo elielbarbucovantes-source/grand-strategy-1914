@@ -39,14 +39,16 @@ static func _domain_weight(p: Dictionary, domain: String, ident: Dictionary = {}
 	# Préférences dérivées de l'identité : industrie → recherche civile, maritime → naval,
 	# ressources → énergie/métallurgie, vulnérabilité → armement. Borné à ±0,2.
 	var bias := 0.0
-	if key == "research":
-		bias = float(ident.get("industrial", 0.0)) * 0.20
-	elif key == "naval":
-		bias = float(ident.get("maritime", 0.0)) * 0.20
-	elif domain in ["énergie", "métallurgie"]:
+	# MATURITY 05 : les domaines spécifiques sont testés AVANT le repli « research »,
+	# sinon leurs biais étaient inatteignables (accent erroné sur « énergie » inclus).
+	if domain in ["energie", "metallurgie"]:
 		bias = float(ident.get("resource", 0.0)) * 0.20
 	elif domain == "armement_terrestre":
 		bias = float(ident.get("vulnerable", 0.0)) * 0.20
+	elif key == "naval":
+		bias = float(ident.get("maritime", 0.0)) * 0.20
+	elif key == "research":
+		bias = float(ident.get("industrial", 0.0)) * 0.20
 	return clampf(base + bias, 0.0, 1.0)
 
 

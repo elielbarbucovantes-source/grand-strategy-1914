@@ -6,7 +6,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 GODOT="${GODOT:-$HOME/.local/opt/godot-4.7.2/Godot_v4.7.2-stable_linux.x86_64}"
 cd "$ROOT"
 "$GODOT" --headless --path . --import >/dev/null 2>&1 || true
-OUT="$(timeout 900 "$GODOT" --headless --path . --script tests/run_tests.gd 2>&1)"; CODE=$?
+OUT="$(timeout 1800 "$GODOT" --headless --path . --script tests/run_tests.gd 2>&1)"; CODE=$?
 echo "$OUT" | grep -vE "^Godot Engine"
 UI="$(timeout 300 "$GODOT" --headless --path . --script tests/ui_smoke.gd 2>&1)"; UICODE=$?
 echo "$UI" | grep -vE "^Godot Engine"

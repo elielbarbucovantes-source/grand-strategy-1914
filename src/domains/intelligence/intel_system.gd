@@ -85,7 +85,10 @@ static func view_for(state: GameState, world: WorldMap, nation: String, rules: D
 	return {
 		"nation": nation, "turn": state.turn, "seed": state.seed_value,
 		"nation_order": (state.nation_order as Array).duplicate(),
-		"proposals": (state.proposals as Array).duplicate(true),
+		# MATURITY 05 : seules les propositions impliquant ce gouvernement sont visibles.
+		# Aucune négociation privée entre deux tiers n'est révélée à l'IA.
+		"proposals": (state.proposals as Array).filter(func(p: Dictionary) -> bool:
+			return str(p["from"]) == nation or (p["to"] as Array).has(nation)).duplicate(true),
 		"own_money": float(state.economy["stocks"].get(nation, {}).get("money", 0.0)),
 		"own_stocks": (state.economy["stocks"].get(nation, {}) as Dictionary).duplicate(true),
 		"own_stability": float((state.politics["states"].get(nation, {}) as Dictionary).get("stability", 65.0)),

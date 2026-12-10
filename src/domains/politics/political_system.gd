@@ -126,6 +126,16 @@ static func change_government(state: GameState, nid: String, kind: String, rules
 		return "type de changement inconnu"
 	if str(p["active_crisis"]) == "" and kind != "negotiated":
 		return "aucune crise justifiant un changement"
+	# MATURITY 05 : un changement négocié n'est plus gratuit ni répétable chaque mois.
+	if kind == "negotiated":
+		var last := int(p.get("government_turn", -1))
+		if float(p.get("government_penalty", 0.0)) > 0.0 and last >= 0 and state.turn - last < int(ccfg.get("government_cooldown_turns", 12)):
+			return "changement de gouvernement trop récent"
+		var price := float(ccfg.get("government_money_cost", 10.0))
+		var funds: Dictionary = state.economy["stocks"].get(nid, {})
+		if float(funds.get("money", 0.0)) + 0.000001 < price:
+			return "fonds insuffisants pour un changement de gouvernement"
+		funds["money"] = float(funds.get("money", 0.0)) - price
 	var loss := float(ccfg.get("government_change_stability", 20)) if kind != "regime_change" \
 		else float(ccfg.get("regime_change_stability", 10))
 	p["stability"] = _clamp(float(p["stability"]) - loss, cfg)
