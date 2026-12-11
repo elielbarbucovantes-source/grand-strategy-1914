@@ -270,3 +270,27 @@ Tests :
 Validation : suite complète 344 réussis, 0 échec, UI validée, EXIT=0. Le chef de projet a validé.
 
 Seul le traité universel (§12.3) utilise `interests` dans une décision.
+
+### 12.3 Chantier traité universel (comportement modifié volontairement)
+
+`DiplomaticAI.universal_factors` ajoute au score existant des facteurs de situation. **Le seuil d'acceptation reste à 25.** Les mêmes règles s'appliquent quel que soit le proposant, joueur compris. Paramètres : `diplomacy_rules.peace.universal_acceptance`.
+
+| Facteur | Effet |
+|---|---|
+| Dépendance commerciale **réelle** | (dépendance − valeur initiale) × 0,1, uniquement au-dessus de la valeur initiale |
+| Intérêts communs | (interests − 20) × 0,25 : favorable au-dessus de 20, défavorable en dessous |
+| Alliance avec le proposant | +8 |
+| Proposant en guerre contre un allié | −8 |
+| Lassitude de guerre | (50 − soutien à la guerre) × 0,4, si le pays est en guerre |
+
+La raison affichée pour une acceptation ou un refus est le facteur dominant.
+
+**Écart corrigé pendant le développement.** Une première version comptait la dépendance brute. Sa valeur initiale de 10, qui ne correspond à aucun échange, ajoutait +1 à tous les États et faisait accepter les États « prudents » (24,6 → 25,6). C'était une hausse artificielle : elle a été écartée.
+
+**Mesure au tour 0** (France proposante, aucune guerre) : tous les facteurs sont nuls, sauf l'alliance franco-russe réelle (+8 pour la Russie). Les décisions des autres États sont inchangées.
+
+**Limite connue** : aucune expédition commerciale n'aboutit (bug (b), §12.1). Le facteur dépendance reste donc nul en pratique tant que le commerce n'est pas rééquilibré.
+
+Aucun délai après un retrait, conformément à la décision du directeur.
+
+Validation : test `test_universal_factors_work_both_ways_threshold_unchanged`. Suite complète : 345 réussis, 0 échec, UI validée, EXIT=0. Validé par le chef de projet.

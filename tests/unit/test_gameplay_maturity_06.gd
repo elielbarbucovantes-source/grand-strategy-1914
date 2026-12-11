@@ -251,3 +251,36 @@ func test_ai_view_keeps_recent_and_pending_proposals_only() -> void:
 	var no_rules: Array = (IntelSystem.view_for(s.state, s.world, "france")["proposals"] as Array)
 	runner.check(no_rules.size() >= 3, "sans règles : tout l'historique")
 
+
+func test_universal_factors_work_both_ways_threshold_unchanged() -> void:
+	# Lot 3 : dépendance, intérêts, alliances et lassitude entrent dans la décision, dans les
+	# deux sens ; le seuil reste 25 et un État neutre refuse toujours (aucune faveur au joueur).
+	var s := _session()
+	s.state.wars.clear()
+	s.state.diplomacy["universal_pact"] = {"proposer": "france"}
+	var neutral := DiplomaticAI.decide_universal(s.state, "sweden", s.rules)
+	runner.check(not bool(neutral["accept"]), "État neutre : refus maintenu (score %.1f)" % float(neutral["score"]))
+	var sum0 := 0.0
+	for f: String in (neutral["factors"] as Dictionary):
+		sum0 += float(neutral["factors"][f])
+	runner.check(is_equal_approx(sum0, 0.0), "situation initiale neutre : facteurs nuls (%.2f)" % sum0)
+	var rel := RelationsSystem.between(s.state, "sweden", "france", s.rules)
+	rel["interests"] = 60.0
+	var friendly := DiplomaticAI.decide_universal(s.state, "sweden", s.rules)
+	runner.check(absf(float(friendly["score"]) - float(neutral["score"]) - 10.0) < 0.01,
+		"intérêts communs : +10 points (%.1f → %.1f)" % [float(neutral["score"]), float(friendly["score"])])
+	rel["interests"] = 0.0
+	var hostile := DiplomaticAI.decide_universal(s.state, "sweden", s.rules)
+	runner.check(float(hostile["score"]) < float(neutral["score"]), "intérêts divergents : score en baisse")
+	rel["interests"] = 20.0
+	rel["dependence"] = 80.0
+	var dep := DiplomaticAI.decide_universal(s.state, "sweden", s.rules)
+	runner.check(absf(float(dep["factors"]["dependence"]) - 7.0) < 0.01, "dépendance commerciale prise en compte")
+	# Lassitude : un pays en guerre dont le soutien s'effondre devient plus favorable.
+	s.state.wars.append({"id": "t9", "a": "norway", "b": "sweden", "since_turn": 0})
+	PoliticalSystem.ensure(s.state, "sweden", s.rules.get("phase7", {}))["war_support"] = 10.0
+	var weary := DiplomaticAI.universal_factors(s.state, "sweden", "france", s.rules)
+	runner.check(absf(float(weary["war_weariness"]) - 16.0) < 0.01, "lassitude de guerre (%.1f)" % float(weary["war_weariness"]))
+	var cfg: Dictionary = PeaceSystem.cfg(s.rules)
+	runner.check(cfg.has("universal_acceptance"), "paramètres lus dans les règles")
+

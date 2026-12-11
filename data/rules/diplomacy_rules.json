@@ -167,7 +167,16 @@
     "min_occupation_turns": 2,
     "universal_peace_name": "universal_pact",
     "universal_peace_requires_regions": 0.9,
-    "universal_reproposal_cooldown_turns": 12
+    "universal_reproposal_cooldown_turns": 12,
+    "universal_acceptance": {
+      "_statut": "MATURITY 06 lot 3 : facteurs de situation (seuil d'acceptation inchange a 25). Parametres PROPOSES.",
+      "dependence_weight": 0.1,
+      "interests_weight": 0.25,
+      "alliance_with_proposer": 8,
+      "proposer_at_war_with_ally": 8,
+      "war_support_reference": 50,
+      "war_weariness_weight": 0.4
+    }
   },
   "pow": {
     "ledger_categories": [

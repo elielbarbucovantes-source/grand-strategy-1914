@@ -308,13 +308,77 @@ static func decide_universal(state: GameState, nation: String, rules: Dictionary
 	if at_war:
 		bias -= 20.0
 	score += bias
+	# MATURITY 06 lot 3 (décision du directeur) : la situation réelle entre dans la décision,
+	# dans les deux sens. Seuil inchangé (25) ; aucun traitement de faveur pour le joueur :
+	# les mêmes facteurs s'appliquent quel que soit le proposant.
+	var factors := universal_factors(state, nation, proposer, rules)
+	for f: String in factors:
+		score += float(factors[f])
 	var accept := score >= 25.0
 	var reason := "confiance suffisante" if accept else "méfiance ou situation défavorable"
 	if at_war and not accept:
 		reason = "guerre en cours avec le proposant"
 	elif tension > 70.0 and not accept:
 		reason = "instabilité intérieure"
-	return {"accept": accept, "reason": reason, "score": score}
+	else:
+		# Raison dominante : le facteur le plus favorable (acceptation) ou le plus défavorable (refus).
+		var labels := {"dependence": "dépendance commerciale envers le proposant",
+			"interests": "intérêts communs" if accept else "intérêts divergents",
+			"alliance": "alliance avec le proposant" if accept else "le proposant est en guerre avec un allié",
+			"war_weariness": "lassitude de la guerre"}
+		var pick := ""
+		var best := 0.0
+		for f: String in factors:
+			var v := float(factors[f])
+			if (accept and v > best + 1.0) or (not accept and v < best - 1.0):
+				best = v
+				pick = f
+		if pick != "":
+			reason = str(labels[pick])
+	return {"accept": accept, "reason": reason, "score": score, "factors": factors}
+
+
+## Facteurs de situation du traité universel pour `nation` face à `proposer`, en points
+## de score (paramètres : diplomacy_rules.peace.universal_acceptance).
+##  - dépendance commerciale réelle (relation) : favorable ;
+##  - intérêts communs : favorable au-dessus de la base, défavorable en dessous ;
+##  - alliance active avec le proposant : favorable ; guerre du proposant contre un allié : défavorable ;
+##  - lassitude de guerre (soutien à la guerre bas, pays en guerre) : favorable.
+static func universal_factors(state: GameState, nation: String, proposer: String, rules: Dictionary) -> Dictionary:
+	var c: Dictionary = (PeaceSystem.cfg(rules).get("universal_acceptance", {}) as Dictionary)
+	var rel := RelationsSystem.between(state, nation, proposer, rules)
+	var out := {}
+	# Seule la dépendance RÉELLE au-delà de la valeur initiale (structurelle, sans commerce)
+	# compte : la valeur par défaut ne doit pas déplacer artificiellement les décisions.
+	var dep_base := float((RelationsSystem.cfg(rules).get("initial", {}) as Dictionary).get("dependence", 10.0))
+	out["dependence"] = maxf(0.0, float(rel.get("dependence", dep_base)) - dep_base) * float(c.get("dependence_weight", 0.1))
+	var base_int := float(RelationsSystem.interest_cfg(rules).get("baseline", 20.0))
+	out["interests"] = (float(rel.get("interests", base_int)) - base_int) * float(c.get("interests_weight", 0.25))
+	var alliance := 0.0
+	if not state.active_treaties_between(nation, proposer, "alliance").is_empty():
+		alliance += float(c.get("alliance_with_proposer", 8.0))
+	for w: Dictionary in state.wars:
+		var enemy := ""
+		if str(w["a"]) == proposer:
+			enemy = str(w["b"])
+		elif str(w["b"]) == proposer:
+			enemy = str(w["a"])
+		if enemy != "" and enemy != nation and not state.active_treaties_between(nation, enemy, "alliance").is_empty():
+			alliance -= float(c.get("proposer_at_war_with_ally", 8.0))
+			break
+	out["alliance"] = alliance
+	var weariness := 0.0
+	var in_war := false
+	for w: Dictionary in state.wars:
+		if str(w["a"]) == nation or str(w["b"]) == nation:
+			in_war = true
+			break
+	if in_war and state.politics is Dictionary:
+		var pol: Dictionary = (state.politics.get("states", {}) as Dictionary).get(nation, {})
+		var support := float(pol.get("war_support", 50.0))
+		weariness = maxf(0.0, float(c.get("war_support_reference", 50.0)) - support) * float(c.get("war_weariness_weight", 0.4))
+	out["war_weariness"] = weariness
+	return out
 
 
 ## RESTORATION 01 — décision autonome de guerre ou de désescalade.
