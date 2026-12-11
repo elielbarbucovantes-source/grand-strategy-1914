@@ -40,8 +40,22 @@ static func visible_regions(state: GameState, world: WorldMap, nation: String) -
 
 
 ## Vue nationale filtrée : jamais l'état complet, jamais les effectifs réels cachés d'autrui.
+## MATURITY 06 : fenêtre d'ancienneté des propositions exposées à l'IA = 2 × le plus long délai
+## de re-proposition des règles d'IA diplomatique. Sans règles, tout l'historique est conservé.
+static func proposal_window(rules: Dictionary) -> int:
+	var ai: Variant = (rules.get("diplomacy", {}) as Dictionary).get("ai")
+	if not ai is Dictionary:
+		return 1 << 30
+	var longest := maxi(int(ai.get("proposal_cooldown_turns", 6)), int(ai.get("alliance_proposal_cooldown_turns", 6)))
+	var trade: Variant = ai.get("trade_initiative", {})
+	if trade is Dictionary:
+		longest = maxi(longest, int(trade.get("cooldown_turns", 12)))
+	return 2 * longest
+
+
 static func view_for(state: GameState, world: WorldMap, nation: String, rules: Dictionary = {}) -> Dictionary:
 	var seen := visible_regions(state, world, nation)
+	var window := proposal_window(rules)
 	var formations: Array = []
 	var foreign_by_region: Dictionary = {}
 	for fid: String in state.top_level_formation_ids():
@@ -87,8 +101,13 @@ static func view_for(state: GameState, world: WorldMap, nation: String, rules: D
 		"nation_order": (state.nation_order as Array).duplicate(),
 		# MATURITY 05 : seules les propositions impliquant ce gouvernement sont visibles.
 		# Aucune négociation privée entre deux tiers n'est révélée à l'IA.
+		# MATURITY 06 (performance) : l'IA ne lit ces propositions qu'à travers des délais
+		# (cooldowns ≤ 12 tours) ; la vue se limite donc aux propositions en attente ou récentes
+		# (fenêtre = 2 × le plus long délai). Comportement identique, sans copier tout l'historique,
+		# qui croît sans fin (≈ 3 500 propositions à T480). L'historique complet reste dans l'état.
 		"proposals": (state.proposals as Array).filter(func(p: Dictionary) -> bool:
-			return str(p["from"]) == nation or (p["to"] as Array).has(nation)).duplicate(true),
+			return (str(p["from"]) == nation or (p["to"] as Array).has(nation)) \
+				and (str(p.get("status", "")) == "pending" or state.turn - int(p.get("turn", 0)) < window)).duplicate(true),
 		"own_money": float(state.economy["stocks"].get(nation, {}).get("money", 0.0)),
 		"own_stocks": (state.economy["stocks"].get(nation, {}) as Dictionary).duplicate(true),
 		"own_stability": float((state.politics["states"].get(nation, {}) as Dictionary).get("stability", 65.0)),

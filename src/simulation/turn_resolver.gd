@@ -24,8 +24,13 @@ static func resolve(state: GameState, world: WorldMap, rules: Dictionary, orders
 				rejected.append({"order": order, "reason": reason})
 	state.orders_history.append({"turn": state.turn, "date": state.date_label(), "orders": accepted.duplicate(true),
 		"rejected": rejected.duplicate(true)})
+	var _p_diplomatie_ordres := SimProfiler.now()
 	DiplomacySystem.resolve(state, accepted, rules)
+	SimProfiler.add("diplomatie.ordres", _p_diplomatie_ordres)
+	var _p_diplomatie_traite_universel := SimProfiler.now()
 	PeaceSystem.tick_universal(state, rules)  # Consolidation 01 : réponses IA progressives au traité universel
+	SimProfiler.add("diplomatie.traite_universel", _p_diplomatie_traite_universel)
+	var _p_ordres := SimProfiler.now()
 	for order: Dictionary in accepted:
 		if order["type"] == Orders.SET_INDUSTRY_ALLOCATION:
 			EconomySystem.apply_allocation(state, order)
@@ -90,6 +95,7 @@ static func resolve(state: GameState, world: WorldMap, rules: Dictionary, orders
 			MultiplayerSystem.disconnect_player(state, order["nation"])
 		elif order["type"] == Orders.MP_RECONNECT:
 			MultiplayerSystem.reconnect_player(state, order["nation"])
+	SimProfiler.add("ordres.application", _p_ordres)
 	# Les mouvements sont revalidés après la diplomatie (une déclaration de guerre du même
 	# tour peut autoriser l'entrée ; une paix peut l'interdire). Une formation = un ordre.
 	var moves: Array = []
@@ -102,8 +108,11 @@ static func resolve(state: GameState, world: WorldMap, rules: Dictionary, orders
 				moved[order["formation"]] = true
 			else:
 				rejected.append({"order": order, "reason": reason})
+	var _p_militaire_mouvements := SimProfiler.now()
 	var clashes := MilitarySystem.resolve_moves(state, world, rules, moves)
+	SimProfiler.add("militaire.mouvements", _p_militaire_mouvements)
 	clashes.append_array(_siege_clashes(state, clashes))
+	var _p_bat := SimProfiler.now()
 	var neutral: Array = []
 	var tactical := 0
 	for clash: Dictionary in clashes:
@@ -119,23 +128,40 @@ static func resolve(state: GameState, world: WorldMap, rules: Dictionary, orders
 		if (b["humans"] as Array).is_empty():
 			BattleManager.run_to_end(b, rules["combat"], true)
 			BattleManager.finish(state, world, rules["combat"], b)
+	SimProfiler.add("militaire.batailles", _p_bat)
+	var _p_def := SimProfiler.now()
 	if rules.has("combat"):
 		DefenseSystem.monthly(state, world, rules["combat"])
 		BattleManager.monthly_encirclement(state, world, rules["combat"])
 		BattleManager.monthly_morale(state, rules["combat"])
+	SimProfiler.add("militaire.defense_moral", _p_def)
+	var _p_diplomatie_mensuel := SimProfiler.now()
 	DiplomacySystem.monthly(state, rules)  # Phase III : expiration, relations, crises, alliances
+	SimProfiler.add("diplomatie.mensuel", _p_diplomatie_mensuel)
+	var _p_mob := SimProfiler.now()
 	if rules.has("forces"):
 		MobilizationSystem.monthly(state, world, rules["forces"])
 		ForceLedger.monthly_recovery(state, world, rules["forces"])  # fin de convalescence (phase 6, étape 1)
 		ForceLedger.heal_lightly_wounded(state)  # blessés légers restés dans leur unité (étape 2)
+	SimProfiler.add("militaire.mobilisation", _p_mob)
+	var _p_economie_mensuel := SimProfiler.now()
 	EconomySystem.monthly(state, world, rules, rules.get("economy_model", {}))  # Phase V : cycle économique
+	SimProfiler.add("economie.mensuel", _p_economie_mensuel)
+	var _p_technologie_mensuel := SimProfiler.now()
 	TechSystem.monthly(state, rules.get("tech_tree"), rules.get("phase6", {}))  # Phase VI : recherche
+	SimProfiler.add("technologie.mensuel", _p_technologie_mensuel)
+	var _p_classement_mensuel := SimProfiler.now()
 	PowerRankSystem.monthly(state, rules)  # RESTORATION 02 : classement dynamique, hors victoire
+	SimProfiler.add("classement.mensuel", _p_classement_mensuel)
+	var _p_airnav := SimProfiler.now()
 	for nid: String in state.nation_order:
 		AirSystem.monthly(state, nid, rules.get("phase6", {}))
 		NavalSystem.monthly(state, nid)
+	SimProfiler.add("air_naval.mensuel", _p_airnav)
 	TransportNetwork.release_month(state)  # Phase IV : flux de capacité mensuel
+	var _p_logistique_ravitaillement := SimProfiler.now()
 	LogisticsSystem.update_supply(state, world, rules)
+	SimProfiler.add("logistique.ravitaillement", _p_logistique_ravitaillement)
 	state.pending_orders = {}
 	var finished := state.date_label()
 	var nxt := GameCalendar.next(state.year, state.month)
@@ -200,7 +226,11 @@ static func _validate(state: GameState, world: WorldMap, rules: Dictionary, orde
 		Orders.PROPOSE_AGREEMENT, Orders.RESPOND_AGREEMENT, Orders.WITHDRAW_PROPOSAL, Orders.PROPOSE_PEACE, \
 		Orders.START_CRISIS, Orders.CRISIS_RESPONSE, Orders.OFFER_MEDIATION, Orders.EXCHANGE_POW, \
 		Orders.JOIN_ALLIANCE, Orders.LEAVE_ALLIANCE, Orders.DISSOLVE_ALLIANCE, Orders.UNIVERSAL_PACT, Orders.CONCLUDE_CONFERENCE, Orders.PROPOSE_UNIVERSAL, Orders.RESPOND_UNIVERSAL, Orders.WITHDRAW_UNIVERSAL:
-			return DiplomacySystem.validate(state, order, rules)
+			var dip_reason := DiplomacySystem.validate(state, order, rules)
+			if dip_reason == "" and order.get("type", "") == Orders.PROPOSE_UNIVERSAL:
+				# MATURITY 06 : la raison d'un refus de réémission remonte au joueur (ordre rejeté).
+				return PeaceSystem.universal_proposal_block(state, str(order["nation"]), rules)
+			return dip_reason
 		Orders.DISRUPT_LINK, Orders.REPAIR_LINK, Orders.SET_PORT_STATUS:
 			return TransportSystem.validate(state, rules.get("transport_network"), order)
 		Orders.TRADE:

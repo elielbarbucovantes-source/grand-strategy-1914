@@ -55,10 +55,17 @@ static func hdi(state: GameState, nid: String, rules: Dictionary) -> Dictionary:
 		+ industry * float(fiscal.get("money_per_industry", 0.5))) \
 		* (1.0 - float(fiscal.get("maintenance_share", 0.15))) * 12.0
 	var income := (industry * 0.35 + annual_flow * 0.001) / maxf(1.0, float(pop) / 1000000.0)
-	var score := (clampf(life / 85.0, 0.0, 1.0) + clampf(education, 0.0, 1.0)
-		+ clampf(income / 2.0, 0.0, 1.0) + clampf(avg_food, 0.0, 1.2) / 1.2
-		+ float(p["institution_trust"]) / 100.0) / 5.0
-	return {"score": score, "population": pop, "industry": industry, "food": avg_food}
+	# MATURITY 06 : composantes exposées pour l'analyse (diagnostic seulement) ; le score,
+	# le seuil 1,25 et la durée de 6 mois sont inchangés, et rien de ceci n'est stocké dans l'état.
+	var c_life := clampf(life / 85.0, 0.0, 1.0)
+	var c_edu := clampf(education, 0.0, 1.0)
+	var c_income := clampf(income / 2.0, 0.0, 1.0)
+	var c_food := clampf(avg_food, 0.0, 1.2) / 1.2
+	var c_inst := float(p["institution_trust"]) / 100.0
+	var score := (c_life + c_edu + c_income + c_food + c_inst) / 5.0
+	return {"score": score, "population": pop, "industry": industry, "food": avg_food,
+		"components": {"life": c_life, "education": c_edu, "income": c_income, "food": c_food,
+			"institutions": c_inst, "income_raw": income, "techs": state.tech["known"].get(nid, []).size()}}
 
 
 static func check_victory(state: GameState, rules: Dictionary) -> Dictionary:

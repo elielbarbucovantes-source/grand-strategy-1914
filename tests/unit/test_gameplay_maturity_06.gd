@@ -133,3 +133,87 @@ func test_save_load_with_derived_dimensions() -> void:
 	var loaded := SaveRepository.load_save(path, s.world, s.rules)
 	runner.check(not loaded.has("error"), "rechargement")
 	runner.check((loaded["state"] as GameState).checksum() == s.state.checksum(), "empreinte identique")
+
+
+func test_defensive_threshold_read_from_rules() -> void:
+	var s := _session()
+	var th := float(AllianceSystem.cfg(s.rules).get("defense_obligation_min_trust", -1.0))
+	runner.check(is_equal_approx(th, 40.0), "seuil défensif lu dans la règle (%.1f)" % th)
+	var view := IntelSystem.view_for(s.state, s.world, "german_empire", s.rules)
+	var wars: Array = (view["wars"] as Array).duplicate(true)
+	wars.append({"id": "w_test", "a": "france", "b": "italy", "since_turn": 0})
+	view["wars"] = wars
+	var ags: Array = (view["alliances"] as Array).duplicate(true)
+	ags.append({"id": "test_def", "status": "active", "members": ["german_empire", "italy"],
+		"commitments": {"defensive": true}})
+	view["alliances"] = ags
+	var rels: Dictionary = (view["relations"] as Dictionary).duplicate(true)
+	var rk := RelationsSystem.key("german_empire", "italy")
+	var rr: Dictionary = rels.get(rk, {})
+	rr["trust"] = 50.0
+	rels[rk] = rr
+	view["relations"] = rels
+	runner.check(DiplomaticAI._defensive_call(view, "german_empire", "france", th), "confiance 50 ≥ règle 40")
+	runner.check(not DiplomaticAI._defensive_call(view, "german_empire", "france", 60.0), "seuil plus strict respecté")
+
+
+func test_universal_reproposal_guard() -> void:
+	var s := _session()
+	var up := PeaceSystem.propose_universal(s.state, "france", s.rules)
+	runner.check(not up.has("error"), "première proposition acceptée")
+	var again := PeaceSystem.propose_universal(s.state, "german_empire", s.rules)
+	runner.check(again.has("error"), "négociation en cours jamais écrasée")
+	runner.check(str(PeaceSystem.universal_progress(s.state)["status"]) == "negotiating"
+		and str(s.state.diplomacy["universal_pact"]["proposer"]) == "france", "négociation intacte")
+	for nid: String in (up["participants"] as Array):
+		PeaceSystem.respond_universal(s.state, str(up["proposal"]), nid, nid != "belgium", "test", s.rules)
+	runner.check(str(PeaceSystem.universal_progress(s.state)["status"]) == "rejected", "rejet enregistré")
+	var cd := int(PeaceSystem.cfg(s.rules).get("universal_reproposal_cooldown_turns", 0))
+	runner.check(cd == 12, "délai de 12 tours en règle")
+	var t0 := s.state.turn
+	s.state.turn = t0 + cd - 1
+	runner.check(PeaceSystem.propose_universal(s.state, "france", s.rules).has("error"), "refus pendant le délai")
+	var order_reason := PeaceSystem.universal_proposal_block(s.state, "france", s.rules)
+	runner.check(order_reason.contains("1 tour"), "raison explicite (%s)" % order_reason)
+	runner.check(PeaceSystem.universal_proposal_block(s.state, "italy", s.rules) == "", "autre proposant non bloqué")
+	s.state.turn = t0 + cd
+	runner.check(not PeaceSystem.propose_universal(s.state, "france", s.rules).has("error"), "accepté après le délai")
+
+
+func test_universal_withdraw_allows_immediate_renewal() -> void:
+	var s := _session()
+	PeaceSystem.propose_universal(s.state, "france", s.rules)
+	runner.check(PeaceSystem.withdraw_universal(s.state) == "", "retrait")
+	runner.check(not PeaceSystem.propose_universal(s.state, "france", s.rules).has("error"),
+		"renouvellement immédiat après retrait (Consolidation 01)")
+
+
+func test_hdi_components_do_not_change_score() -> void:
+	var s := _session()
+	var h := VictorySystem.hdi(s.state, "france", s.rules["phase7"])
+	var c: Dictionary = h["components"]
+	var mean := (float(c["life"]) + float(c["education"]) + float(c["income"]) + float(c["food"]) + float(c["institutions"])) / 5.0
+	runner.check(is_equal_approx(mean, float(h["score"])), "score = moyenne des 5 composantes")
+	runner.check(not (s.state.victory as Dictionary).has("components"), "composantes non stockées dans l'état")
+
+
+func test_profiler_disabled_by_default() -> void:
+	runner.check(SimProfiler.enabled == false, "profileur désactivé par défaut")
+	runner.check(SimProfiler.now() == 0 or SimProfiler.enabled, "aucune mesure hors activation")
+
+
+func test_ai_view_keeps_recent_and_pending_proposals_only() -> void:
+	var s := _session()
+	var w := IntelSystem.proposal_window(s.rules)
+	runner.check(w == 24, "fenêtre = 2 × plus long délai (12) : %d" % w)
+	s.state.turn = 100
+	s.state.proposals.append({"id": "old_done", "from": "france", "to": ["spain"], "kind": "trade", "status": "rejected", "turn": 60, "history": []})
+	s.state.proposals.append({"id": "old_pending", "from": "france", "to": ["spain"], "kind": "alliance", "status": "pending", "turn": 50, "history": []})
+	s.state.proposals.append({"id": "recent", "from": "spain", "to": ["france"], "kind": "trade", "status": "rejected", "turn": 90, "history": []})
+	var ids: Array = (IntelSystem.view_for(s.state, s.world, "france", s.rules)["proposals"] as Array).map(
+		func(p: Dictionary) -> String: return str(p["id"]))
+	runner.check(not ids.has("old_done"), "ancienne proposition close hors vue")
+	runner.check(ids.has("old_pending") and ids.has("recent"), "en attente et récentes conservées")
+	runner.check(s.state.proposals.size() >= 3, "historique complet conservé dans l'état")
+	var no_rules: Array = (IntelSystem.view_for(s.state, s.world, "france")["proposals"] as Array)
+	runner.check(no_rules.size() >= 3, "sans règles : tout l'historique")

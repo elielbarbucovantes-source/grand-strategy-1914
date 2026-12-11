@@ -155,7 +155,8 @@
     "territorial_max_regions": 3,
     "min_occupation_turns": 2,
     "universal_peace_name": "universal_pact",
-    "universal_peace_requires_regions": 0.9
+    "universal_peace_requires_regions": 0.9,
+    "universal_reproposal_cooldown_turns": 12
   },
   "pow": {
     "ledger_categories": [

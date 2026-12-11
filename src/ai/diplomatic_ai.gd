@@ -46,7 +46,7 @@ static func _score(view: Dictionary, other: String, rules: Dictionary) -> float:
 
 ## Un allié défensif de « me » est attaqué par « other » : solidarité conditionnée à la
 ## confiance, calculée depuis la vue filtrée (aucune donnée cachée, aucun engagement automatique).
-static func _defensive_call(view: Dictionary, me: String, other: String) -> bool:
+static func _defensive_call(view: Dictionary, me: String, other: String, min_trust: float = 40.0) -> bool:
 	for w: Dictionary in view.get("wars", []):
 		var a := str(w["a"])
 		var b := str(w["b"])
@@ -55,7 +55,7 @@ static func _defensive_call(view: Dictionary, me: String, other: String) -> bool
 		elif b == other and a != me: ally = a
 		if ally == "" or not _allies(view, me).has(ally):
 			continue
-		if float(_rel(view, me, ally).get("trust", 50)) < 40.0:
+		if float(_rel(view, me, ally).get("trust", 50)) < min_trust:
 			continue
 		for ag: Dictionary in view.get("alliances", []):
 			if str(ag.get("status", "")) != "active" or not (ag["members"] as Array).has(me):
@@ -330,6 +330,8 @@ static func war_decision(view: Dictionary, rules: Dictionary, nid: String) -> Di
 	var p := personality(view, rules)
 	var likelihood := float(p.get("war_likelihood", 0.3))
 	var mining: Dictionary = cfg.get("war_thresholds", {})
+	# MATURITY 06 : seuil de solidarité défensive lu dans la règle d'alliance (repli : 40).
+	var defense_min_trust := float(AllianceSystem.cfg(rules).get("defense_obligation_min_trust", 40.0))
 	# 1. Maturité : une crise mûrit avant de dégénérer (juillet 1914, pas janvier).
 	var turn := int(view.get("turn", 0))
 	if turn < int(mining.get("earliest_war_turn", 7)):
@@ -378,7 +380,7 @@ static func war_decision(view: Dictionary, rules: Dictionary, nid: String) -> Di
 		# MATURITY 06 : solidarité défensive — un allié attaqué par « other » est un motif
 		# stratégique réel. Le bonus ne contourne ni la maturité, ni la capacité, ni le
 		# cooldown, ni la stabilité : aucune déclaration automatique ni cascade.
-		if _defensive_call(view, nid, other):
+		if _defensive_call(view, nid, other, defense_min_trust):
 			score += float(mining.get("defensive_call_bonus", 25.0))
 		if score > best_score:
 			best = other

@@ -145,3 +145,63 @@ La régression de performance de M05 n'apparaît plus.
 Sur ordre du chef de projet, **rien n'est commité ni poussé** : les modifications restent dans l'arbre de travail de `dev/mil01-finalisation` pour revue.
 
 **Décisions attendues du directeur :** commit des changements ; conception de `interests` ; approche du HDI (formule ou seuil, à décider explicitement) ; mécanismes de négociation du traité universel ; campagnes 480 sur une machine refroidie.
+
+---
+
+## 11. Lot 2 (11 décembre, 18h15–18h50) : six tâches autorisées par le directeur
+
+Ce lot a été dirigé par ChatGPT/Codex et exécuté par Claude, à partir de `8c3d214` (arbre propre).
+
+| Tâche | Réalisation | Effet sur la simulation |
+|---|---|---|
+| T1 Profilage | `src/simulation/sim_profiler.gd` (désactivé par défaut, hors état, non sérialisé). Chronomètres dans `GameSession.end_turn` et `TurnResolver.resolve`. Outil `tools/m06_profile.gd -- <graine> <tours>`. | Aucun (checksums identiques) |
+| T2 Vue IA | `IntelSystem.view_for` n'expose plus à l'IA que les propositions *pending* ou âgées de moins de `proposal_window` = 2 × le plus long délai des règles (24 tours). Sans règles, tout l'historique est gardé. L'historique persistant n'est **pas** purgé. | Aucun (checksums identiques) |
+| T3 Seuil défensif | `_defensive_call` lit `alliances.defense_obligation_min_trust` (40, repli 40) au lieu d'une constante. | Aucun |
+| T4 Réémission du traité | `PeaceSystem.universal_proposal_block` empêche d'écraser une négociation en cours ou un traité signé. Il impose `peace.universal_reproposal_cooldown_turns` (12) au même proposant après un **rejet**, compté depuis la dernière entrée d'historique. La raison remonte au joueur (ordre rejeté). Un **retrait** permet toujours un renouvellement immédiat, comportement validé en Consolidation 01 (`test_pending_blocks_and_withdraw_renew`) : écart accepté par le chef de projet. Les critères d'acceptation des États sont inchangés. | Aucun en campagne autonome (l'IA ne propose pas le traité) |
+| T5 Trace HDI | `VictorySystem.hdi` renvoie aussi `components`. Ce dictionnaire n'est jamais stocké dans l'état et le score est inchangé (test : score = moyenne des 5 composantes). | Aucun |
+| T6 Export Windows | « Windows Desktop » depuis `8c3d214` : EXIT=0, 5 s, 0 erreur, vers `vega:~/m06-runs/export-win/` | — |
+
+### 11.1 Validation
+
+- **Suite complète** (cassiopée, code identique à vega vérifié par sha256) : **343 tests réussis, 0 échec**, UI VALIDÉ, UI BATAILLE VALIDÉ, UI R03 0 échec, EXIT=0, aucune erreur GDScript. M06 compte 15 tests (+6).
+- **Non-régression comportementale (checksums)** :
+  - graine 1914, 240 tours (cassiopée) : `a16b8dba…`, **identique** au lot 1 ;
+  - graine 7, 480 tours avant T2 (vega) : `7a9e53b0…`, **identique** au lot 1 ;
+  - graine 7, 480 tours après T2 (vega) : `7a9e53b0…`, **identique**.
+
+### 11.2 Profil par système (graine 7, 480 tours, vega)
+
+Les deux profils, avant et après T2, ont tourné **simultanément** sur vega, bridée thermiquement. Les valeurs absolues sont gonflées ; seules les comparaisons relatives sont valables.
+
+| Poste | ms/tour T0–120 | ms/tour T360–480 | Part (480 tours) |
+|---|---:|---:|---:|
+| Tour complet | 1 502 | 5 048 | 100 % |
+| `ia.economique` (EconomicAI.decide ×21) | 633 | **2 236** | **43 %** |
+| `economie.mensuel` | 267 | 784 | 16 % |
+| `logistique.ravitaillement` | 162 | 630 | 12 % |
+| `ia.vue_renseignement` | 164 | 624 | 12 % |
+| `victoire` | 75 | 190 | 4 % |
+| Militaire (tous postes) | — | — | < 2 % |
+
+- **Gain de T2 (mesuré)** : vue IA −9 % (216 → 195 s), `ia.nation_agent` −24 %, tour complet −1,8 %. C'est réel mais modeste : l'hypothèse « l'historique des propositions est le goulot » est **réfutée** par la mesure.
+- **Goulot démontré** : `EconomicAI.decide` représente 43 % du temps et son coût par tour croît de ×3,5 entre T120 et T480. `economie.mensuel`, `logistique.ravitaillement` et la vue IA croissent aussi (×3 à ×4). Quelque chose qui grandit avec le temps est parcouru à chaque tour. **Prochaine cible**, à identifier dans `economic_ai.gd` et `economy_system.gd`, sans changer les résultats (critère : checksums identiques).
+
+### 11.3 Composantes HDI mesurées (graine 7)
+
+| Tour | Leader (score) | Médiane (score) | Ratio | Vie L/M | Éducation L/M | Revenu L/M | Alim. L/M | Institutions L/M |
+|---|---|---|---:|---|---|---|---|---|
+| 120 | Belgique 0,504 | Bulgarie 0,482 | 1,046 | 0,747/0,748 | 0,38/0,28 | 0,073/0,058 | 0,710/0,713 | 0,609/0,609 |
+| 240 | Royaume-Uni 0,551 | Bulgarie 0,507 | 1,087 | 0,747/0,747 | 0,60/0,38 | 0,058/0,058 | 0,708/0,709 | 0,643/0,643 |
+| 360 | Belgique 0,586 | Portugal 0,535 | 1,094 | 0,747/0,747 | 0,74/0,50 | 0,067/0,056 | 0,708/0,708 | 0,665/0,665 |
+| 480 | Belgique 0,595 | Roumanie 0,554 | 1,075 | 0,747/0,747 | 0,78/0,58 | 0,063/0,056 | 0,708/0,708 | 0,678/0,678 |
+
+**Constat mesuré** : vie, alimentation et institutions sont **identiques** entre le leader et la médiane. Le revenu est quasi nul pour tous (brut ≈ 0,12, divisé par 2). **Seule l'éducation différencie les États.**
+
+**Conséquence calculée**, à partir de ces mesures : même avec les 33 technologies (éducation 0,86) face à la médiane de T480, le score atteint (0,747 + 0,86 + 0,063 + 0,708 + 0,678)/5 = 0,611, soit un ratio de **≈ 1,10**. **Avec la formule actuelle, le seuil de 1,25 est inatteignable par construction**, quelle que soit la stratégie. Ce n'est pas un problème d'équilibrage du joueur : c'est la formule. La décision (revoir les composantes, en particulier le revenu et la différenciation des institutions, ou revoir le seuil) **revient au directeur**.
+
+### 11.4 Décisions toujours ouvertes (directeur)
+
+1. HDI : formule ou seuil (voir §11.3).
+2. `interests` : conception d'un mécanisme réel.
+3. Traité universel : négociation, contre-propositions, facteurs de décision, et délai éventuel après un retrait.
+4. Performance : feu vert pour optimiser `EconomicAI`, avec checksums identiques comme critère.

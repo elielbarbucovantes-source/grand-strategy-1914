@@ -126,6 +126,14 @@ static func _apply_territorial(state: GameState, parties: Array, terms: Dictiona
 ## Consolidation 01 — négociation universelle : proposition puis acceptation État par État.
 ## Aucune signature n'est produite tant que tous les participants requis n'ont pas répondu favorablement.
 static func propose_universal(state: GameState, proposer: String, rules: Dictionary) -> Dictionary:
+	# MATURITY 06 : protection contre les réémissions — une négociation en cours n'est jamais
+	# écrasée, et un proposant dont le traité a été REJETÉ attend `universal_reproposal_cooldown_turns`
+	# tours (comptés depuis la dernière réponse). Un retrait volontaire permet toujours un
+	# renouvellement immédiat (comportement validé en Consolidation 01). Les critères
+	# d'acceptation des États ne changent pas.
+	var refusal := universal_proposal_block(state, proposer, rules)
+	if refusal != "":
+		return {"error": refusal}
 	var participants: Array = []
 	for nid: String in state.nation_order:
 		if nid != proposer:
@@ -142,6 +150,27 @@ static func propose_universal(state: GameState, proposer: String, rules: Diction
 	state.log_event("paix", "%s propose le Traité de Paix et d'Unité Internationale." % [
 		state.nations[proposer]["name_fr"]], [proposer])
 	return state.diplomacy["universal_pact"]
+
+
+## Raison du refus d'une nouvelle proposition universelle par `proposer`, ou "" si permise.
+static func universal_proposal_block(state: GameState, proposer: String, rules: Dictionary) -> String:
+	var up: Dictionary = state.diplomacy.get("universal_pact", {})
+	if up.is_empty():
+		return ""
+	var status := str(up.get("status", ""))
+	if status == "negotiating":
+		return "une négociation universelle est déjà en cours"
+	if status == "signed":
+		return "le traité universel est déjà signé"
+	if status == "rejected" and str(up.get("proposer", "")) == proposer:
+		var last := 0
+		for h: Dictionary in (up.get("history", []) as Array):
+			last = maxi(last, int(h.get("turn", 0)))
+		var cooldown := int(cfg(rules).get("universal_reproposal_cooldown_turns", 12))
+		var wait := cooldown - (state.turn - last)
+		if wait > 0:
+			return "traité rejeté récemment : nouvelle proposition possible dans %d tour(s)" % wait
+	return ""
 
 
 static func respond_universal(state: GameState, proposal_id: String, nation: String,

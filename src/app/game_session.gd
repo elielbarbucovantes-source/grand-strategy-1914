@@ -240,20 +240,35 @@ func end_turn() -> Dictionary:
 	for nid: String in state.nation_order:
 		if nid == state.player_nation:
 			continue
-		orders[nid] = NationAgent.decide(IntelSystem.view_for(state, world, nid, rules), world, rules)
+		var t0 := SimProfiler.now()
+		var view := IntelSystem.view_for(state, world, nid, rules)
+		SimProfiler.add("ia.vue_renseignement", t0)
+		t0 = SimProfiler.now()
+		orders[nid] = NationAgent.decide(view, world, rules)
+		SimProfiler.add("ia.nation_agent", t0)
+		t0 = SimProfiler.now()
 		orders[nid].append_array(EconomicAI.decide(state, transport_network, rules, nid))
+		SimProfiler.add("ia.economique", t0)
+		t0 = SimProfiler.now()
 		orders[nid].append_array(Phase6AI.decide(state, tech_tree, rules, nid))
+		SimProfiler.add("ia.technologie", t0)
+		t0 = SimProfiler.now()
 		orders[nid].append_array(PoliticalAI.decide(state, nid, rules.get("phase7", {})))
+		SimProfiler.add("ia.politique", t0)
 	# MATURITY 05 : quota d'investissement joueur réinitialisé chaque mois sans nouvel état
 	# sérialisé (state.power est déjà persistant, la clé est tolérée par les anciennes sauvegardes).
 	if state.power.has("invest_count"):
 		state.power.erase("invest_count")
 	last_report = TurnResolver.resolve(state, world, rules, orders)
 	var phase7: Dictionary = rules.get("phase7", {})
+	var tp := SimProfiler.now()
 	for nid: String in state.nation_order:
 		PoliticalSystem.monthly(state, nid, phase7)
 		state.economy["stocks"][nid]["money"] = float(state.economy["stocks"].get(nid, {}).get("money", 0.0))
+	SimProfiler.add("politique.mensuel", tp)
+	tp = SimProfiler.now()
 	VictorySystem.check_victory(state, phase7)
+	SimProfiler.add("victoire", tp)
 	return last_report
 
 
