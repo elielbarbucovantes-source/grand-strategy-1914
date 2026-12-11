@@ -42,6 +42,7 @@ static func update_supply(state: GameState, world: WorldMap, rules: Dictionary =
 	TransportNetwork.ensure_state(state)
 	var cache: Dictionary = {}
 	var routes: Dictionary = {}
+	var trees: Dictionary = {}
 	for fid: String in state.sorted_formation_ids():
 		var f: Dictionary = state.formations[fid]
 		var nation := str(f["nation"])
@@ -53,8 +54,12 @@ static func update_supply(state: GameState, world: WorldMap, rules: Dictionary =
 		if net != null:
 			var key := nation + "|" + str(f["region"])
 			if not routes.has(key):
-				var cap := str(state.nations[nation].get("capital_region_id", ""))
-				routes[key] = TransportRouter.route(net, state, cap, str(f["region"]), nation, 1)
+				# MATURITY 06 (perf) : un arbre de Dijkstra par nation et par passe, au lieu d'un
+				# Dijkstra par région de formation ; itinéraires strictement identiques.
+				if not trees.has(nation):
+					var cap := str(state.nations[nation].get("capital_region_id", ""))
+					trees[nation] = TransportRouter.route_tree(net, state, cap, nation, 1)
+				routes[key] = TransportRouter.route_in_tree(net, state, trees[nation], str(f["region"]), nation)
 			var r: Dictionary = routes[key]
 			f["delivered"] = bool(r.get("ok", false))
 			f["route_time"] = float(r.get("time", 0.0))

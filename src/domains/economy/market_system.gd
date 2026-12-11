@@ -166,10 +166,12 @@ static func validate_request_public(state: GameState, net: TransportNetwork, rul
 	var buyer: Dictionary = state.economy["stocks"].get(to, {})
 	if float(buyer.get("money", 0.0)) + 0.000001 < cost:
 		return "fonds insuffisants pour l'importation"
-	var fake := {"nation": from, "from": from, "to": to, "resource": res, "amount": amount}
 	if bool(cfg.get("require_transport_route", true)):
-		var r := route_for(state, net, rules, fake, cache)
-		if not bool(r.get("ok", false)):
+		# MATURITY 06 (perf) : seule l'existence d'un itinéraire compte ici ; même réponse que
+		# `route_for(...).ok` (mêmes capitales, même nation, même besoin), sans Dijkstra.
+		var cap := str(state.nations[from].get("capital_region_id", ""))
+		var dest := str(state.nations[to].get("capital_region_id", ""))
+		if not TransportRouter.has_route(net, state, cap, dest, from, 1, cache):
 			return "aucun itinéraire commercial disponible"
 	return ""
 

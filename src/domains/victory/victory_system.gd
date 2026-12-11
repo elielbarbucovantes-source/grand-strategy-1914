@@ -90,8 +90,13 @@ static func check_victory(state: GameState, rules: Dictionary) -> Dictionary:
 	var hdi_cfg: Dictionary = cfg_v.get("hdi", {})
 	var rel := float(hdi_cfg.get("relative_threshold", 1.25))
 	var duration := int(hdi_cfg.get("duration_months", 6))
+	# MATURITY 06 (perf) : chaque IDH est calculé UNE fois par tour (et non une fois par
+	# nation comparée) ; même ordre de calcul que la nation testée, mêmes valeurs.
+	var all_hdi: Dictionary = {}
+	for oid: String in state.nation_order:
+		all_hdi[oid] = hdi(state, oid, rules)
 	for nid: String in state.nation_order:
-		var mine := hdi(state, nid, rules)
+		var mine: Dictionary = all_hdi[nid]
 		if int(mine["population"]) < int(hdi_cfg.get("min_population", 5000000)) or float(mine["industry"]) < float(hdi_cfg.get("min_industry", 0.3)):
 			# P5 : une chute sous une condition structurelle réinitialise la progression.
 			state.victory[nid + "_hdi_streak"] = 0
@@ -99,7 +104,7 @@ static func check_victory(state: GameState, rules: Dictionary) -> Dictionary:
 		var others: Array = []
 		for oid: String in state.nation_order:
 			if oid != nid:
-				others.append(float(hdi(state, oid, rules)["score"]))
+				others.append(float((all_hdi[oid] as Dictionary)["score"]))
 		others.sort()
 		var median := 0.5
 		if others.size() > 0:

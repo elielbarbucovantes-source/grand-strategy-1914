@@ -237,6 +237,9 @@ func end_turn() -> Dictionary:
 	if not state.active_battles.is_empty():
 		return {"error": "%d bataille(s) en cours : elles doivent être jouées ou résolues avant le mois suivant (T-029 A)" % state.active_battles.size()}
 	var orders: Dictionary = {state.player_nation: player_orders().duplicate(true)}
+	# MATURITY 06 (perf) : accessibilité commerciale partagée entre les IA économiques du tour
+	# (aucune décision ne modifie le réseau, le contrôle ou les traités avant la résolution).
+	var eco_turn_cache: Dictionary = {}
 	for nid: String in state.nation_order:
 		if nid == state.player_nation:
 			continue
@@ -247,7 +250,7 @@ func end_turn() -> Dictionary:
 		orders[nid] = NationAgent.decide(view, world, rules)
 		SimProfiler.add("ia.nation_agent", t0)
 		t0 = SimProfiler.now()
-		orders[nid].append_array(EconomicAI.decide(state, transport_network, rules, nid))
+		orders[nid].append_array(EconomicAI.decide(state, transport_network, rules, nid, eco_turn_cache))
 		SimProfiler.add("ia.economique", t0)
 		t0 = SimProfiler.now()
 		orders[nid].append_array(Phase6AI.decide(state, tech_tree, rules, nid))

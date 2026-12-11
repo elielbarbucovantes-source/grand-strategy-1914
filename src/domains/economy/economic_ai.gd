@@ -12,7 +12,10 @@ static func personality(state: GameState, nid: String, rules: Dictionary) -> Dic
 	return p if p is Dictionary else {}
 
 
-static func decide(state: GameState, net: TransportNetwork, rules: Dictionary, nid: String) -> Array:
+## `turn_cache` (facultatif) : cache partagé par toutes les nations pendant la phase de
+## décision d'un même tour (état inchangé) ; vide par défaut = cache propre à l'appel.
+static func decide(state: GameState, net: TransportNetwork, rules: Dictionary, nid: String,
+		turn_cache: Dictionary = {}) -> Array:
 	var out: Array = []
 	var model: Dictionary = rules.get("economy_model", {})
 	var p := personality(state, nid, rules)
@@ -87,7 +90,7 @@ static func decide(state: GameState, net: TransportNetwork, rules: Dictionary, n
 	var trade_cfg: Dictionary = model.get("trade", {})
 	var resources: Array = (model.get("resources", []) as Array).duplicate()
 	resources.sort()
-	var route_cache: Dictionary = {}
+	var route_cache: Dictionary = turn_cache
 	var needs: Array = []
 	for res: String in resources:
 		var reserve := _reserve(state, nid, res, model, target, current)
@@ -95,6 +98,12 @@ static func decide(state: GameState, net: TransportNetwork, rules: Dictionary, n
 		if deficit > 1.0 and trade_weight > 0.0:
 			needs.append([res, deficit])
 	needs.sort_custom(func(a: Array, b: Array) -> bool: return float(a[1]) > float(b[1]))
+	# MATURITY 06 (perf) : le score d'un partenaire ne dépend pas de la ressource ; il est
+	# calculé UNE fois par décision (et non par besoin), avec une seule passe sur les traités.
+	# Il est calculé au même moment qu'avant (premier besoin retenu), car `between` peut créer
+	# une relation : même score, même tri, même état — décisions strictement identiques.
+	var scored: Array = []
+	var scored_ready := false
 	for entry: Array in needs:
 		if trade_orders >= max_trade:
 			break
@@ -102,14 +111,15 @@ static func decide(state: GameState, net: TransportNetwork, rules: Dictionary, n
 		var amount := minf(float(entry[1]) * trade_weight, 8.0)
 		if amount < 1.0:
 			continue
-		# Calculer les scores UNE fois (le tri ne doit pas les recalculer).
-		var scored: Array = []
-		for cand: String in state.nation_order:
-			scored.append([cand, _partner_score(state, nid, cand, res, rules)])
-		scored.sort_custom(func(a: Array, b: Array) -> bool:
-			if is_equal_approx(float(a[1]), float(b[1])):
-				return str(a[0]) < str(b[0])
-			return float(a[1]) > float(b[1]))
+		if not scored_ready:
+			scored_ready = true
+			var treaty_bonus := _treaty_bonus(state, nid)
+			for cand: String in state.nation_order:
+				scored.append([cand, _partner_score(state, nid, cand, rules, treaty_bonus)])
+			scored.sort_custom(func(a: Array, b: Array) -> bool:
+				if is_equal_approx(float(a[1]), float(b[1])):
+					return str(a[0]) < str(b[0])
+				return float(a[1]) > float(b[1]))
 		for cand_entry: Array in scored:
 			var other := str(cand_entry[0])
 			if other == nid or state.at_war(nid, other):
@@ -143,13 +153,32 @@ static func _reserve(state: GameState, nid: String, res: String, model: Dictiona
 
 
 ## Préférence de partenaire : confiance, coopération et accords commerciaux existants.
-static func _partner_score(state: GameState, nid: String, other: String, res: String, rules: Dictionary) -> float:
+## `treaty_bonus` (facultatif) : bonus pré-calculé par `_treaty_bonus` pour `nid`.
+static func _partner_score(state: GameState, nid: String, other: String, rules: Dictionary,
+		treaty_bonus: Variant = null) -> float:
 	var rel := RelationsSystem.between(state, nid, other, rules)
 	var score := float(rel.get("trust", 50)) + float(rel.get("cooperation", 20)) * 0.5
+	var bonus: Dictionary = treaty_bonus if treaty_bonus is Dictionary else _treaty_bonus(state, nid)
+	return score + float(bonus.get(other, 0.0))
+
+
+## +20 par traité actif (commerce, transit, alliance) liant `nid` à chaque partenaire.
+## Une seule passe sur les traités (cumul identique à l'ancien calcul partenaire par partenaire).
+static func _treaty_bonus(state: GameState, nid: String) -> Dictionary:
+	var out := {}
 	for t: Dictionary in state.treaties:
 		if str(t.get("status", "")) != "active":
 			continue
-		if (t["members"] as Array).has(nid) and (t["members"] as Array).has(other):
-			if str(t.get("kind", "")) in ["trade", "transit", "alliance"]:
-				score += 20.0
-	return score
+		if not (str(t.get("kind", "")) in ["trade", "transit", "alliance"]):
+			continue
+		var members: Array = t["members"]
+		if not members.has(nid):
+			continue
+		var seen := {}
+		for m: Variant in members:
+			var other := str(m)
+			if seen.has(other):
+				continue
+			seen[other] = true
+			out[other] = float(out.get(other, 0.0)) + 20.0
+	return out

@@ -205,3 +205,48 @@ Les deux profils, avant et après T2, ont tourné **simultanément** sur vega, b
 2. `interests` : conception d'un mécanisme réel.
 3. Traité universel : négociation, contre-propositions, facteurs de décision, et délai éventuel après un retrait.
 4. Performance : feu vert pour optimiser `EconomicAI`, avec checksums identiques comme critère.
+
+## 12. Lot 3 — décisions du directeur
+
+Décisions prises par le directeur le 2026-12-11 au soir :
+1. **Performance** : optimiser maintenant, à checksums identiques.
+2. **`interests`** : dérivés des ennemis et alliés communs, des régions disputées et de la guerre mutuelle, avec un lissage lent.
+3. **Traité universel** : la situation réelle (dépendance, intérêts, alliances, lassitude de guerre) entre dans la décision, dans les deux sens. Le seuil de 25 est inchangé et aucun délai n'est imposé après un retrait.
+4. **HDI** : nouvelle formule où le revenu et les institutions varient selon l'État. Le seuil de 1,25 est inchangé. La victoire doit rester rare et n'arriver que si on la vise.
+
+Livraison : un commit par chantier, chacun validé par le chef de projet et par la suite complète.
+
+Matériel : vega est devenue injoignable vers 21 h 45. Le lot a été réalisé sur cassiopée, depuis un clone git local de la branche.
+
+### 12.1 Chantier performance (comportement strictement inchangé)
+
+**Diagnostic** (graine 7, 240 tours, chronos internes temporaires, cassiopée) : 88 % du coût de `EconomicAI.decide` vient de la validation des demandes d'achat. Chaque couple vendeur/acheteur déclenche un Dijkstra en O(régions²), alors qu'on cherche seulement à savoir **si** un itinéraire existe.
+
+**Modifications :**
+- **`TransportRouter.reachable_from` / `has_route`** : parcours en largeur avec exactement les mêmes conditions de passage que `route`. `validate_request_public` ne teste plus que l'existence d'un itinéraire. Le résultat est mis en cache pour toutes les IA d'un même tour : aucune décision ne modifie le réseau, le contrôle des régions ou les traités avant la résolution.
+- **`EconomicAI`** : le score d'un partenaire ne dépend pas de la ressource. Il est donc calculé une seule fois par décision, au même moment qu'avant, puisque `between` peut créer une relation.
+- **`TransportRouter.route_tree` / `route_in_tree`** : `LogisticsSystem.update_supply` fait un seul Dijkstra complet par nation au lieu d'un par région de formation. L'ordre d'extraction étant le même, on obtient les mêmes chemins, temps et goulots.
+- **`VictorySystem.check_victory`** : chaque HDI est calculé une fois par tour, soit 22 calculs au lieu de 484.
+
+**Bugs existants découverts, non corrigés** (les corriger changerait le comportement) :
+- (a) `EconomicAI._partner_score` lit `kind` alors que les traités portent `type`. Le bonus « partenaire lié par traité » (+20) ne s'applique donc jamais.
+- (b) Aucune expédition commerciale n'aboutit. Mesure sur la graine 7, 36 tours : les 34 demandes acceptées ont toutes été refusées à l'exécution pour « stock insuffisant chez l'exportateur ».
+
+**Validation :**
+- **Checksums identiques**, code complet : 1914/240 = `a16b8dba…`, 7/240 = `7d1228d8…`, 7/480 = `7a9e53b0…`.
+- **Suite complète** (cassiopée) : 343 réussis, 0 échec, les 3 suites d'interface validées, EXIT=0.
+- **Relecture du chef de projet** : VALIDÉ.
+
+**Gain mesuré** (graine 7, 240 tours, cassiopée). Mesure A/B séquentielle, dans les mêmes conditions de charge (un autre calcul tournait en parallèle pendant les deux runs) :
+
+| Poste (ms/tour) | Avant T0–120 | Après T0–120 | Avant T120–240 | Après T120–240 |
+|---|---:|---:|---:|---:|
+| Tour complet | 1 562 | **930** (−40 %) | 2 165 | **1 159** (−46 %) |
+| `ia.economique` | 664 | **145** (−78 %) | 929 | **160** (−83 %) |
+| `logistique.ravitaillement` | 176 | 130 (−26 %) | 283 | 190 (−33 %) |
+| `victoire` | 76 | < 60 | 96 | < 60 |
+| `economie.mensuel` | 292 | 240 | 383 | 295 |
+
+Le coût de l'IA économique ne croît plus avec le temps : 214 ms/tour à T0–120 comme à T360–480, sur le run 7/480 mené sous forte charge.
+
+Restent en croissance, mais sans dominer : la vue IA (`ia.vue_renseignement`), `economie.mensuel`, qui contient le premier `update_supply`, et la logistique.
