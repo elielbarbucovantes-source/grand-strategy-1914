@@ -27,16 +27,49 @@ func test_dependence_is_derived_from_real_trade() -> void:
 	runner.check(after != before, "dépendance dérivée du commerce réel (%.2f → %.2f)" % [before, after])
 
 
-func test_interests_not_artificially_varied() -> void:
-	# Décision M06 : aucune formule d'intérêts dérivée retenue (elle ne couvrait ni coalitions,
-	# ni gouvernements, ni événements). Le champ reste structurel tant qu'un mécanisme réel
-	# n'est pas conçu : on vérifie qu'il n'est pas modifié par la dérive mensuelle.
+func test_interests_derived_from_shared_context() -> void:
+	# Décision du directeur (lot 3) : les intérêts communs montent avec un ennemi commun,
+	# baissent avec la guerre mutuelle et les régions disputées ; lissage lent ; une paire
+	# sans contexte partagé reste à la valeur de base (aucune variation artificielle).
 	var s := _session()
-	var a := float(RelationsSystem.between(s.state, "france", "german_empire", s.rules).get("interests", 20.0))
-	for i in 5:
+	s.state.wars.clear()
+	s.state.wars.append({"id": "t1", "a": "german_empire", "b": "france", "since_turn": 0})
+	s.state.wars.append({"id": "t2", "a": "german_empire", "b": "united_kingdom", "since_turn": 0})
+	RelationsSystem.ensure(s.state, "france", "united_kingdom", s.rules)
+	RelationsSystem.ensure(s.state, "france", "german_empire", s.rules)
+	RelationsSystem.ensure(s.state, "portugal", "sweden", s.rules)
+	var target_allies := RelationsSystem.interest_target(s.state, "france", "united_kingdom", s.rules)
+	runner.check(target_allies > 20.0, "ennemi commun : cible des intérêts au-dessus de la base (%.1f)" % target_allies)
+	runner.check(RelationsSystem.interest_target(s.state, "france", "german_empire", s.rules) < 20.0,
+		"guerre mutuelle : cible sous la base")
+	runner.check(is_equal_approx(RelationsSystem.interest_target(s.state, "portugal", "sweden", s.rules), 20.0),
+		"paire sans contexte partagé : cible à la base")
+	RelationsSystem.monthly(s.state, s.rules)
+	var fu := float(RelationsSystem.between(s.state, "france", "united_kingdom", s.rules)["interests"])
+	# Lissage 10 % : 20 + (cible - 20) * 0,1.
+	runner.check(absf(fu - (20.0 + (target_allies - 20.0) * 0.1)) < 0.02, "lissage lent des intérêts (%.2f)" % fu)
+	for i in 30:
 		RelationsSystem.monthly(s.state, s.rules)
-	var b := float(RelationsSystem.between(s.state, "france", "german_empire", s.rules).get("interests", 20.0))
-	runner.check(is_equal_approx(a, b), "intérêts non modifiés artificiellement (%.2f → %.2f)" % [a, b])
+	var fu2 := float(RelationsSystem.between(s.state, "france", "united_kingdom", s.rules)["interests"])
+	var fg := float(RelationsSystem.between(s.state, "france", "german_empire", s.rules)["interests"])
+	var ps := float(RelationsSystem.between(s.state, "portugal", "sweden", s.rules)["interests"])
+	runner.check(fu2 > fu and fu2 <= target_allies + 0.01, "convergence vers la cible (%.2f)" % fu2)
+	runner.check(fg < 20.0, "les belligérants perdent leurs intérêts communs (%.2f)" % fg)
+	runner.check(is_equal_approx(ps, 20.0), "paire neutre inchangée (%.2f)" % ps)
+
+
+func test_interests_fall_with_disputed_regions() -> void:
+	var s := _session()
+	s.state.wars.clear()
+	var before := RelationsSystem.interest_target(s.state, "france", "spain", s.rules)
+	var rid := ""
+	for r: String in s.state.regions_controlled_by("france"):
+		if str(s.state.nations["france"]["capital_region_id"]) != r:
+			rid = r
+			break
+	s.state.regions[rid]["controller"] = "spain"
+	var after := RelationsSystem.interest_target(s.state, "france", "spain", s.rules)
+	runner.check(after < before, "région disputée : intérêts en baisse (%.1f → %.1f)" % [before, after])
 
 
 func test_dependence_is_directional_and_decays() -> void:
@@ -217,3 +250,4 @@ func test_ai_view_keeps_recent_and_pending_proposals_only() -> void:
 	runner.check(s.state.proposals.size() >= 3, "historique complet conservé dans l'état")
 	var no_rules: Array = (IntelSystem.view_for(s.state, s.world, "france")["proposals"] as Array)
 	runner.check(no_rules.size() >= 3, "sans règles : tout l'historique")
+

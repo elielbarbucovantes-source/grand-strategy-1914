@@ -250,3 +250,23 @@ Matériel : vega est devenue injoignable vers 21 h 45. Le lot a été réalisé 
 Le coût de l'IA économique ne croît plus avec le temps : 214 ms/tour à T0–120 comme à T360–480, sur le run 7/480 mené sous forte charge.
 
 Restent en croissance, mais sans dominer : la vue IA (`ia.vue_renseignement`), `economie.mensuel`, qui contient le premier `update_supply`, et la logistique.
+
+### 12.2 Chantier `interests` (comportement modifié volontairement)
+
+`RelationsSystem.monthly` met à jour `interests` chaque mois, avec un lissage de 10 %/tour vers une cible (`interest_target`). La cible part d'une base de 20, puis :
+- **+15 par ennemi commun**, compté au plus 2 fois (deux pays en guerre contre un même tiers) ;
+- **+8 par allié commun**, compté au plus 2 fois (traités d'alliance actifs) ;
+- **−8 par région disputée entre eux** (souverain ≠ contrôleur), comptée au plus 3 fois ;
+- **−20 en cas de guerre mutuelle**.
+
+Les paramètres sont dans `diplomacy_rules.relations.interests_model`. Une paire sans contexte partagé reste exactement à 20 : aucune variation artificielle.
+
+Le contexte (ennemis, alliés, régions disputées) est construit en une seule passe par tour.
+
+Tests :
+- `test_interests_derived_from_shared_context` remplace l'ancien `test_interests_not_artificially_varied`, conformément à la décision du directeur.
+- `test_interests_fall_with_disputed_regions` est ajouté.
+
+Validation : suite complète 344 réussis, 0 échec, UI validée, EXIT=0. Le chef de projet a validé.
+
+Seul le traité universel (§12.3) utilise `interests` dans une décision.

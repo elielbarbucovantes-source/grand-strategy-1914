@@ -43,7 +43,18 @@
     "trust_toward_baseline": 0.05,
     "peace_tension_recovery": 0.2,
     "peace_tension_reset": -25,
-    "peace_hostility_reset": -15
+    "peace_hostility_reset": -15,
+    "interests_model": {
+      "_statut": "MATURITY 06 lot 3 : interets communs derives (ennemis/allies partages, regions disputees, guerre mutuelle). Parametres PROPOSES.",
+      "baseline": 20,
+      "common_enemy": 15,
+      "common_ally": 8,
+      "max_counted": 2,
+      "contested_region": 8,
+      "max_contested": 3,
+      "mutual_war": 20,
+      "smoothing": 0.1
+    }
   },
   "proposals": {
     "valid_turns": 3,

@@ -211,6 +211,7 @@ static func monthly(state: GameState, rules: Dictionary) -> void:
 		var fk := src + ">" + dst
 		flows_in[fk] = float(flows_in.get(fk, 0.0)) + vol
 		imports[dst] = float(imports.get(dst, 0.0)) + vol
+	var interest_ctx := _interest_context(state)
 	var drift: Dictionary = c.get("monthly_drift", {})
 	for k: String in state.relations:
 		var parts := k.split("|")
@@ -251,11 +252,86 @@ static func monthly(state: GameState, rules: Dictionary) -> void:
 		var target_dep := clampf(100.0 * maxf(dep_a, dep_b), 0.0, 100.0)
 		var old_dep := float(rel.get("dependence", 10.0))
 		rel["dependence"] = snappedf(old_dep + (target_dep - old_dep) * 0.2, 0.01)
+		# MATURITY 06 lot 3 : intérêts communs dérivés de la situation réelle (ennemis et
+		# alliés partagés, régions disputées, guerre mutuelle), lissés lentement.
+		var target_int := interest_target(state, a, b, rules, interest_ctx)
+		var old_int := float(rel.get("interests", target_int))
+		var smooth := float(interest_cfg(rules).get("smoothing", 0.1))
+		rel["interests"] = snappedf(clampf(old_int + (target_int - old_int) * smooth, lo, 100.0), 0.01)
 	for nid: String in state.nation_order:
 		state.reputation[nid] = reputation(state, nid, rules)
 	# P4 : applique la conservation mémoire à tous les observateurs.
 	for observer: String in state.memory.keys():
 		prune_memory(state, observer, rules)
+
+
+static func interest_cfg(rules: Dictionary) -> Dictionary:
+	var v: Variant = cfg(rules).get("interests_model", {})
+	return v if v is Dictionary else {}
+
+
+## Contexte partagé du calcul des intérêts, construit en une passe : ennemis (guerres),
+## alliés (traités d'alliance actifs) et régions disputées (souverain ≠ contrôleur).
+static func _interest_context(state: GameState) -> Dictionary:
+	var enemies: Dictionary = {}
+	for w: Dictionary in state.wars:
+		var wa := str(w["a"])
+		var wb := str(w["b"])
+		if not enemies.has(wa): enemies[wa] = {}
+		if not enemies.has(wb): enemies[wb] = {}
+		enemies[wa][wb] = true
+		enemies[wb][wa] = true
+	var allies: Dictionary = {}
+	for t: Dictionary in state.treaties:
+		if str(t.get("status", "")) != "active" or str(t.get("type", "")) != "alliance":
+			continue
+		for m: Variant in (t.get("members", []) as Array):
+			for o: Variant in (t.get("members", []) as Array):
+				if str(m) == str(o):
+					continue
+				if not allies.has(str(m)): allies[str(m)] = {}
+				allies[str(m)][str(o)] = true
+	var contested: Dictionary = {}
+	for rid: String in state.regions:
+		var r: Dictionary = state.regions[rid]
+		var sov := str(r.get("sovereign", ""))
+		var ctl := str(r.get("controller", sov))
+		if sov == "" or ctl == "" or sov == ctl:
+			continue
+		var ck := key(sov, ctl)
+		contested[ck] = int(contested.get(ck, 0)) + 1
+	return {"enemies": enemies, "allies": allies, "contested": contested}
+
+
+## Cible des intérêts communs de a et b (0–100). Monte avec des ennemis ou alliés communs,
+## baisse avec des régions disputées entre eux et la guerre mutuelle. Paramètres :
+## diplomacy_rules.relations.interests_model. Aucun bonus envers le joueur.
+static func interest_target(state: GameState, a: String, b: String, rules: Dictionary,
+		ctx: Dictionary = {}) -> float:
+	var ic := interest_cfg(rules)
+	if ctx.is_empty():
+		ctx = _interest_context(state)
+	var cap := int(ic.get("max_counted", 2))
+	var en_a: Dictionary = (ctx["enemies"] as Dictionary).get(a, {})
+	var en_b: Dictionary = (ctx["enemies"] as Dictionary).get(b, {})
+	var common_enemies := 0
+	for x: String in en_a:
+		if x != b and en_b.has(x):
+			common_enemies += 1
+	var al_a: Dictionary = (ctx["allies"] as Dictionary).get(a, {})
+	var al_b: Dictionary = (ctx["allies"] as Dictionary).get(b, {})
+	var common_allies := 0
+	for x: String in al_a:
+		if x != b and al_b.has(x):
+			common_allies += 1
+	var disputed := int((ctx["contested"] as Dictionary).get(key(a, b), 0))
+	var target := float(ic.get("baseline", 20.0))
+	target += float(ic.get("common_enemy", 15.0)) * mini(common_enemies, cap)
+	target += float(ic.get("common_ally", 8.0)) * mini(common_allies, cap)
+	target -= float(ic.get("contested_region", 8.0)) * mini(disputed, int(ic.get("max_contested", 3)))
+	if en_a.has(b):
+		target -= float(ic.get("mutual_war", 20.0))
+	return clampf(target, 0.0, 100.0)
 
 
 ## Réputation : engagements respectés positifs, trahisons et déclarations négatives.
