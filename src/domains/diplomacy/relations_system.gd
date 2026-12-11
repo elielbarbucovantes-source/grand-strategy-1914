@@ -196,6 +196,21 @@ static func memory_summary_for(state: GameState, observer: String) -> Dictionary
 
 static func monthly(state: GameState, rules: Dictionary) -> void:
 	var c := cfg(rules)
+	# MATURITY 06 : dépendance commerciale dérivée des échanges réels, calculée UNE fois par
+	# tour (une seule passe sur les expéditions en cours). Flux ORIENTÉS : seules les
+	# importations de X en provenance de Y créent une dépendance de X envers Y.
+	# Aucun champ persistant supplémentaire.
+	var flows_in: Dictionary = {}
+	var imports: Dictionary = {}
+	for tr: Dictionary in state.economy.get("trade", []):
+		if str(tr.get("status", "")) != "in_transit":
+			continue
+		var src := str(tr["from"])
+		var dst := str(tr["to"])
+		var vol := float(tr.get("amount", 0.0))
+		var fk := src + ">" + dst
+		flows_in[fk] = float(flows_in.get(fk, 0.0)) + vol
+		imports[dst] = float(imports.get(dst, 0.0)) + vol
 	var drift: Dictionary = c.get("monthly_drift", {})
 	for k: String in state.relations:
 		var parts := k.split("|")
@@ -224,6 +239,18 @@ static func monthly(state: GameState, rules: Dictionary) -> void:
 			rel["tensions"] = clampf(float(rel.get("tensions", 0.0)) - tension_rec, lo, 100.0)
 			var tr := float(rel.get("trust", trust_base))
 			rel["trust"] = clampf(tr + (trust_base - tr) * trust_pull, lo, 100.0)
+		# Dépendance réelle : la relation a|b est unique (clé symétrique), elle porte donc la
+		# dépendance la plus forte des deux sens — part des importations de a venant de b, ou
+		# de b venant de a. Lissage 20 %/tour : une rupture commerciale la fait décroître.
+		var dep_a := 0.0
+		if float(imports.get(a, 0.0)) > 0.0:
+			dep_a = float(flows_in.get(b + ">" + a, 0.0)) / float(imports[a])
+		var dep_b := 0.0
+		if float(imports.get(b, 0.0)) > 0.0:
+			dep_b = float(flows_in.get(a + ">" + b, 0.0)) / float(imports[b])
+		var target_dep := clampf(100.0 * maxf(dep_a, dep_b), 0.0, 100.0)
+		var old_dep := float(rel.get("dependence", 10.0))
+		rel["dependence"] = snappedf(old_dep + (target_dep - old_dep) * 0.2, 0.01)
 	for nid: String in state.nation_order:
 		state.reputation[nid] = reputation(state, nid, rules)
 	# P4 : applique la conservation mémoire à tous les observateurs.

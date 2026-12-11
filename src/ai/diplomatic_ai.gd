@@ -44,6 +44,27 @@ static func _score(view: Dictionary, other: String, rules: Dictionary) -> float:
 		- (25.0 if _betrayed(view, other) else 0.0)
 
 
+## Un allié défensif de « me » est attaqué par « other » : solidarité conditionnée à la
+## confiance, calculée depuis la vue filtrée (aucune donnée cachée, aucun engagement automatique).
+static func _defensive_call(view: Dictionary, me: String, other: String) -> bool:
+	for w: Dictionary in view.get("wars", []):
+		var a := str(w["a"])
+		var b := str(w["b"])
+		var ally := ""
+		if a == other and b != me: ally = b
+		elif b == other and a != me: ally = a
+		if ally == "" or not _allies(view, me).has(ally):
+			continue
+		if float(_rel(view, me, ally).get("trust", 50)) < 40.0:
+			continue
+		for ag: Dictionary in view.get("alliances", []):
+			if str(ag.get("status", "")) != "active" or not (ag["members"] as Array).has(me):
+				continue
+			if (ag["members"] as Array).has(ally) and bool((ag.get("commitments", {}) as Dictionary).get("defensive", false)):
+				return true
+	return false
+
+
 ## Rapport de force public (rang/score du classement déjà affiché au joueur).
 static func _power_ratio(view: Dictionary, me: String, other: String) -> float:
 	var scores: Dictionary = view.get("power_scores", {})
@@ -261,7 +282,7 @@ static func decide(view: Dictionary, world: WorldMap, rules: Dictionary) -> Arra
 static func decide_universal(state: GameState, nation: String, rules: Dictionary) -> Dictionary:
 	var up: Dictionary = state.diplomacy.get("universal_pact", {})
 	var proposer := str(up.get("proposer", ""))
-	var rel := RelationsSystem.between(state, nation, proposer, rules.get("diplomacy", {}))
+	var rel := RelationsSystem.between(state, nation, proposer, rules)
 	var trust := float(rel.get("trust", 50))
 	var hostility := float(rel.get("hostility", 10))
 	var rep := float(state.reputation.get(proposer, 0.0))
@@ -354,6 +375,11 @@ static func war_decision(view: Dictionary, rules: Dictionary, nid: String) -> Di
 		var noise := ControlledVariation.from_view(view, "war", nid + "|" + other) * 8.0
 		var score := rivalry * 0.6 + tension * 0.25 + hostility * 0.15 \
 			+ likelihood * 20.0 + noise - risk * 9.0
+		# MATURITY 06 : solidarité défensive — un allié attaqué par « other » est un motif
+		# stratégique réel. Le bonus ne contourne ni la maturité, ni la capacité, ni le
+		# cooldown, ni la stabilité : aucune déclaration automatique ni cascade.
+		if _defensive_call(view, nid, other):
+			score += float(mining.get("defensive_call_bonus", 25.0))
 		if score > best_score:
 			best = other
 			best_score = score

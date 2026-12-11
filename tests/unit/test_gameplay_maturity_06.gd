@@ -1,0 +1,135 @@
+extends RefCounted
+## GAMEPLAY MATURITY 06 — performance, dimensions relationnelles et condition HDI.
+
+var runner: Object
+
+
+func _session(player: String = "france", seed_value: int = 1914) -> GameSession:
+	var s := GameSession.create()
+	s.new_game(player, 1, seed_value)
+	return s
+
+
+func test_dependence_is_derived_from_real_trade() -> void:
+	var s := _session()
+	DiplomacySystem.resolve(s.state, [Orders.propose_agreement("france", ["belgium"], "transit", {})], s.rules)
+	var p: Dictionary = s.state.proposals[-1]
+	DiplomacySystem.resolve(s.state, [Orders.respond_agreement("belgium", str(p["id"]), true)], s.rules)
+	s.state.economy["stocks"]["france"]["coal"] = 50.0
+	s.state.economy["stocks"]["belgium"]["money"] = 100.0
+	var o := Orders.trade("france", "france", "belgium", "coal", 10.0)
+	o["transaction"] = MarketSystem.open_transaction(s.state, o, s.rules)
+	MarketSystem.approve_transaction(s.state, str(o["transaction"]), "france", s.rules)
+	MarketSystem.propose(s.state, s.transport_network, s.rules, o)
+	var before := float(RelationsSystem.between(s.state, "france", "belgium", s.rules).get("dependence", 10.0))
+	RelationsSystem.monthly(s.state, s.rules)
+	var after := float(RelationsSystem.between(s.state, "france", "belgium", s.rules).get("dependence", 10.0))
+	runner.check(after != before, "dépendance dérivée du commerce réel (%.2f → %.2f)" % [before, after])
+
+
+func test_interests_not_artificially_varied() -> void:
+	# Décision M06 : aucune formule d'intérêts dérivée retenue (elle ne couvrait ni coalitions,
+	# ni gouvernements, ni événements). Le champ reste structurel tant qu'un mécanisme réel
+	# n'est pas conçu : on vérifie qu'il n'est pas modifié par la dérive mensuelle.
+	var s := _session()
+	var a := float(RelationsSystem.between(s.state, "france", "german_empire", s.rules).get("interests", 20.0))
+	for i in 5:
+		RelationsSystem.monthly(s.state, s.rules)
+	var b := float(RelationsSystem.between(s.state, "france", "german_empire", s.rules).get("interests", 20.0))
+	runner.check(is_equal_approx(a, b), "intérêts non modifiés artificiellement (%.2f → %.2f)" % [a, b])
+
+
+func test_dependence_is_directional_and_decays() -> void:
+	# Seules les importations créent une dépendance ; sans flux, la dépendance décroît.
+	var s := _session()
+	var k := RelationsSystem.key("france", "spain")
+	RelationsSystem.ensure(s.state, "france", "spain", s.rules)["dependence"] = 10.0
+	s.state.economy["trade"] = [{"from": "spain", "to": "france", "amount": 10.0, "status": "in_transit"},
+		{"from": "united_kingdom", "to": "france", "amount": 30.0, "status": "in_transit"}]
+	RelationsSystem.monthly(s.state, s.rules)
+	var d1 := float((s.state.relations[k] as Dictionary)["dependence"])
+	# Part des importations françaises venant d'Espagne = 25 % → 10 + (25-10)*0,2 = 13.
+	runner.check(absf(d1 - 13.0) < 0.05, "dépendance orientée importateur (%.2f)" % d1)
+	s.state.economy["trade"] = []
+	RelationsSystem.monthly(s.state, s.rules)
+	var d2 := float((s.state.relations[k] as Dictionary)["dependence"])
+	runner.check(d2 < d1, "rupture commerciale : dépendance décroît (%.2f → %.2f)" % [d1, d2])
+
+
+func test_dependence_and_interests_are_reproducible() -> void:
+	var a := _session()
+	var b := _session()
+	for i in 6:
+		a.end_turn(); b.end_turn()
+	runner.check(a.state.checksum() == b.state.checksum(), "dimensions dérivées reproductibles")
+	var ra := RelationsSystem.between(a.state, "france", "german_empire", a.rules)
+	var rb := RelationsSystem.between(b.state, "france", "german_empire", b.rules)
+	runner.check(ra == rb, "valeurs de relation identiques")
+
+
+func test_hdi_threshold_and_duration_unchanged() -> void:
+	var s := _session()
+	var cfg: Dictionary = s.rules["phase7"]["victory"]["hdi"]
+	runner.check(is_equal_approx(float(cfg["relative_threshold"]), 1.25), "seuil 1.25 conservé")
+	runner.check(int(cfg["duration_months"]) == 6, "six mois conservés")
+	var h := VictorySystem.hdi(s.state, "france", s.rules["phase7"])
+	runner.check(float(h["score"]) > 0.0 and float(h["score"]) <= 1.0, "HDI dans [0,1]")
+
+
+func test_victory_military_is_only_a_flag() -> void:
+	var s := _session()
+	var ids: Array = s.state.regions.keys()
+	for i in ids.size():
+		s.state.regions[str(ids[i])]["controller"] = "france"
+	var v := VictorySystem.check_victory(s.state, s.rules["phase7"])
+	runner.check(str(v["status"]) == "ongoing", "aucune fin automatique à 90 %")
+	runner.check((v.get("military_condition_met", []) as Array).has("france"), "condition signalée")
+
+
+func test_defensive_call_is_not_automatic_war() -> void:
+	var s := _session()
+	var view := IntelSystem.view_for(s.state, s.world, "german_empire", s.rules)
+	# Ajouter une guerre contre l'Italie (alliée potentielle de l'Allemagne) dans la vue.
+	var wars: Array = (view["wars"] as Array).duplicate(true)
+	wars.append({"id": "w_test", "a": "france", "b": "italy", "since_turn": 0})
+	view["wars"] = wars
+	runner.check(DiplomaticAI._defensive_call(view, "german_empire", "france") == false,
+		"aucune solidarité sans alliance défensive active")
+	var ags: Array = (view["alliances"] as Array).duplicate(true)
+	ags.append({"id": "test_def", "status": "active", "members": ["german_empire", "italy"],
+		"commitments": {"defensive": true}})
+	view["alliances"] = ags
+	var rels: Dictionary = (view["relations"] as Dictionary).duplicate(true)
+	var rk := RelationsSystem.key("german_empire", "italy")
+	var rr: Dictionary = rels.get(rk, {})
+	rr["trust"] = 70.0
+	rels[rk] = rr
+	view["relations"] = rels
+	runner.check(DiplomaticAI._defensive_call(view, "german_empire", "france") == true,
+		"solidarité défensive reconnue avec confiance suffisante")
+	var before := s.state.wars.size()
+	DiplomaticAI.decide(view, s.world, s.rules)
+	runner.check(s.state.wars.size() == before, "aucune guerre déclarée par la seule évaluation")
+
+
+func test_preserved_systems() -> void:
+	var s := _session()
+	runner.check(s.state.regions.size() == 90, "90 régions")
+	runner.check(s.state.nation_order.size() == 22, "22 États")
+	runner.check(int(SaveRepository.FORMAT_VERSION) == 10, "sauvegarde v10")
+	runner.check(int(s.rules["combat"]["ai"].get("auto_max_ticks_large", 180)) == 180, "limite 180 ticks")
+	var tech := 0
+	for nid: String in s.state.nation_order:
+		tech += 1
+	runner.check(tech == 22, "22 États conservés")
+
+
+func test_save_load_with_derived_dimensions() -> void:
+	var s := _session()
+	RelationsSystem.monthly(s.state, s.rules)
+	DirAccess.make_dir_recursive_absolute("user://test_saves")
+	var path := "user://test_saves/mat06_derived.json"
+	runner.check(SaveRepository.save(path, s.state, s.world, s.rules) == "", "sauvegarde")
+	var loaded := SaveRepository.load_save(path, s.world, s.rules)
+	runner.check(not loaded.has("error"), "rechargement")
+	runner.check((loaded["state"] as GameState).checksum() == s.state.checksum(), "empreinte identique")
