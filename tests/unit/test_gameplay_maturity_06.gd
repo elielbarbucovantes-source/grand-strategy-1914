@@ -284,3 +284,33 @@ func test_universal_factors_work_both_ways_threshold_unchanged() -> void:
 	var cfg: Dictionary = PeaceSystem.cfg(s.rules)
 	runner.check(cfg.has("universal_acceptance"), "paramètres lus dans les règles")
 
+
+func test_hdi_income_and_institutions_vary_by_state() -> void:
+	# Lot 3 : revenu = urbanisation historique + modernisation industrielle ; institutions =
+	# confiance, stabilité, tensions, guerre. Seuil et durée inchangés (test dédié ci-dessus).
+	var s := _session()
+	var p7: Dictionary = s.rules["phase7"]
+	var uk: Dictionary = VictorySystem.hdi(s.state, "united_kingdom", p7)["components"]
+	var ru: Dictionary = VictorySystem.hdi(s.state, "russian_empire", p7)["components"]
+	runner.check(float(uk["income"]) > float(ru["income"]) + 0.15,
+		"revenu différencié par l'urbanisation réelle (RU %.3f > Russie %.3f)" % [float(uk["income"]), float(ru["income"])])
+	# Modernisation : une technologie industrielle augmente le revenu.
+	var before := float(uk["income"])
+	TechSystem.ensure(s.state, "united_kingdom")
+	(s.state.tech["known"]["united_kingdom"] as Array).append("electrification")
+	var after := float(VictorySystem.hdi(s.state, "united_kingdom", p7)["components"]["income"])
+	runner.check(after > before, "modernisation industrielle : revenu en hausse (%.3f → %.3f)" % [before, after])
+	# Institutions : la guerre et les tensions sociales les dégradent.
+	var inst0 := float(VictorySystem.hdi(s.state, "spain", p7)["components"]["institutions"])
+	s.state.wars.append({"id": "t7", "a": "portugal", "b": "spain", "since_turn": 0})
+	var inst1 := float(VictorySystem.hdi(s.state, "spain", p7)["components"]["institutions"])
+	PoliticalSystem.ensure(s.state, "spain", p7)["social_tension"] = 70.0
+	var inst2 := float(VictorySystem.hdi(s.state, "spain", p7)["components"]["institutions"])
+	runner.check(inst1 < inst0 and inst2 < inst1, "institutions : guerre puis tensions (%.3f → %.3f → %.3f)" % [inst0, inst1, inst2])
+	# Aucune victoire au départ : le meneur structurel reste nettement sous 1,25.
+	var scores: Array = []
+	for nid: String in s.state.nation_order:
+		scores.append(float(VictorySystem.hdi(s.state, nid, p7)["score"]))
+	scores.sort()
+	var ratio := float(scores[-1]) / float(scores[scores.size() / 2])
+	runner.check(ratio < 1.2, "départ : ratio du meneur sous le seuil (%.3f)" % ratio)

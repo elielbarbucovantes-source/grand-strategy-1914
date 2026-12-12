@@ -294,3 +294,45 @@ La raison affichée pour une acceptation ou un refus est le facteur dominant.
 Aucun délai après un retrait, conformément à la décision du directeur.
 
 Validation : test `test_universal_factors_work_both_ways_threshold_unchanged`. Suite complète : 345 réussis, 0 échec, UI validée, EXIT=0. Validé par le chef de projet.
+
+### 12.4 Chantier HDI (formule révisée, seuil inchangé)
+
+**Formule.** Dans `VictorySystem.hdi`, deux composantes varient désormais selon l'État :
+- **Revenu** = 0,25 × urbanisation historique + 0,3 × modernisation industrielle.
+  - L'urbanisation est la part urbaine des données de base, pondérée par la population et rapportée à 0,8.
+  - La modernisation est (`industry_mult` des technologies − 1) / (2,0 − 1).
+- **Institutions** = ½ confiance + ½ stabilité − ½ × (tensions au-delà de 25), − 0,1 en guerre.
+  - Un terme de réputation est prévu, mais son poids est 0 (voir le calibrage ci-dessous).
+
+**Ce qui ne change pas** : vie, éducation, alimentation, le seuil de 1,25, la durée de 6 mois et la médiane. Paramètres : `phase7_rules.victory.hdi.income_model` et `institutions_model`.
+
+Classement au tour 0 : Royaume-Uni, Belgique, Allemagne et Pays-Bas en tête, Russie et Balkans en bas.
+
+**Méthode de calibrage.** L'HDI n'influence aucune décision de la simulation. Une même trajectoire peut donc évaluer plusieurs variantes : la victoire y est neutralisée, puis rejouée hors simulation avec la vraie règle (seuil, durée, médiane, conditions minimales). Outil : `~/gs1914-m06/outils/hdi_sweep.gd`, non commité.
+
+Le « joueur qui vise » est un proxy : il reprend l'économie, la politique et la diplomatie de l'IA, ne déclare jamais de guerre, et oriente sa recherche vers l'industrie et la science.
+
+**Résultats :**
+
+| Variante | IA seule (graines 1914 et 7) | Royaume-Uni qui vise | France qui vise |
+|---|---|---|---|
+| Urbanisation 0,5 (modernisation 0,3 ou 0,5, réputation 0 ou 0,1) | le Royaume-Uni IA **gagne** (T88 à T152) dans 5 cas sur 8 (réputation 0 à 0,1) | gagne en T73 à T109 | — |
+| Urbanisation 0,25, modernisation 0,5, réputation 0,1 | max 1,249 | max 1,259 (sur un mois) | max 1,17 |
+| **Urbanisation 0,25, modernisation 0,3, réputation 0 (retenue)** | **max 1,18–1,19** | max 1,18 | max 1,13 |
+| Urbanisation 0,15 (4 variantes) | max 1,17–1,24 | max 1,15–1,24 | max 1,13–1,17 |
+
+**Constat.** L'avance HDI culmine vers T100–T160, puis la médiane la rattrape par les technologies et la modernisation. Aucun réglage de poids ne donne « victoire seulement si on la vise, en 25 à 40 ans » :
+- dès que le joueur peut gagner, l'IA structurellement dominante peut gagner aussi ;
+- dès que l'IA ne gagne pas, le joueur qui vise ne gagne pas non plus.
+
+**Décision du directeur** : pousser la variante sûre, puis concevoir une mécanique cumulative.
+
+**Validation** : M06 19/19. Suite complète 346 réussis, 0 échec, UI validée, EXIT=0. Validé par le chef de projet. Campagnes de 480 tours avec le code final :
+
+| Graine | Victoire | Ratio du meneur T120 / T240 / T360 / T480 | Checksum |
+|---|---|---|---|
+| 1914 | aucune | 1,102 / 1,125 / 1,107 / 1,110 | `957e8e37…` |
+| 7 | aucune | 1,102 / 1,166 / 1,141 / 1,124 | `ae315b7c…` |
+| 2026 | aucune | 1,114 / 1,162 / 1,128 / 1,119 | `435faf2e…` |
+
+**Objectif non atteint à ce stade** : rien ne démontre encore qu'un pays qui vise la victoire HDI puisse l'obtenir. Le prochain chantier, une mécanique cumulative, en est l'objet.

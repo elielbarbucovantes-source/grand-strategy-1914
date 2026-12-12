@@ -55,17 +55,47 @@ static func hdi(state: GameState, nid: String, rules: Dictionary) -> Dictionary:
 		+ industry * float(fiscal.get("money_per_industry", 0.5))) \
 		* (1.0 - float(fiscal.get("maintenance_share", 0.15))) * 12.0
 	var income := (industry * 0.35 + annual_flow * 0.001) / maxf(1.0, float(pop) / 1000000.0)
-	# MATURITY 06 : composantes exposées pour l'analyse (diagnostic seulement) ; le score,
-	# le seuil 1,25 et la durée de 6 mois sont inchangés, et rien de ceci n'est stocké dans l'état.
+	# MATURITY 06 lot 3 (décision du directeur) : le revenu et les institutions varient selon
+	# l'État. Revenu = niveau de développement réel : urbanisation historique (données de base,
+	# pondérée par la population) + modernisation industrielle acquise (multiplicateur
+	# `industry_mult` des technologies). Institutions = confiance, stabilité, tensions et guerre.
+	# Le seuil (1,25), la durée (6 mois) et la médiane sont inchangés. Paramètres : victory.hdi.
+	var inc_cfg: Dictionary = cfg_hdi.get("income_model", {})
+	var urban_pop := 0.0
+	for rid: String in regions:
+		var r2: Dictionary = regions[rid]
+		if str(r2["nation"]) == nid:
+			urban_pop += float(r2.get("urban_share", 0.3)) * float(r2.get("population", 0))
+	var urban := urban_pop / maxf(1.0, float(pop))
+	var max_mult := maxf(1.0001, float(inc_cfg.get("modernisation_reference", 2.0)))
+	var modern := clampf((TechSystem.has_multiplier(state, nid, "industry_mult") - 1.0) / (max_mult - 1.0), 0.0, 1.0)
+	var c_income_dev := float(inc_cfg.get("urban_weight", 0.25)) * clampf(urban / maxf(0.01, float(inc_cfg.get("urban_reference", 0.8))), 0.0, 1.0) \
+		+ float(inc_cfg.get("modernisation_weight", 0.3)) * modern
+	var inst_cfg: Dictionary = cfg_hdi.get("institutions_model", {})
+	var at_war := false
+	for w: Dictionary in state.wars:
+		if str(w["a"]) == nid or str(w["b"]) == nid:
+			at_war = true
+			break
+	var inst := float(p["institution_trust"]) * float(inst_cfg.get("trust_weight", 0.5)) \
+		+ float(p["stability"]) * float(inst_cfg.get("stability_weight", 0.5)) \
+		- maxf(0.0, float(p["social_tension"]) - float(inst_cfg.get("tension_reference", 25.0))) * float(inst_cfg.get("tension_weight", 0.5))
+	# Crédibilité institutionnelle : réputation réelle (traités respectés, guerres déclarées,
+	# trahisons), bornée à ±100 → ±`reputation_weight` (0 par défaut : un poids positif fait
+	# gagner l'IA structurellement dominante, mesuré au lot 3).
+	var rep := clampf(float(state.reputation.get(nid, 0.0)), -100.0, 100.0) / 100.0
+	var c_inst_dev := clampf(inst / 100.0 + rep * float(inst_cfg.get("reputation_weight", 0.0)) \
+		- (float(inst_cfg.get("war_penalty", 0.1)) if at_war else 0.0), 0.0, 1.0)
+	# MATURITY 06 : composantes exposées pour l'analyse ; rien de ceci n'est stocké dans l'état.
 	var c_life := clampf(life / 85.0, 0.0, 1.0)
 	var c_edu := clampf(education, 0.0, 1.0)
-	var c_income := clampf(income / 2.0, 0.0, 1.0)
+	var c_income := clampf(c_income_dev, 0.0, 1.0)
 	var c_food := clampf(avg_food, 0.0, 1.2) / 1.2
-	var c_inst := float(p["institution_trust"]) / 100.0
+	var c_inst := c_inst_dev
 	var score := (c_life + c_edu + c_income + c_food + c_inst) / 5.0
 	return {"score": score, "population": pop, "industry": industry, "food": avg_food,
 		"components": {"life": c_life, "education": c_edu, "income": c_income, "food": c_food,
-			"institutions": c_inst, "income_raw": income, "techs": state.tech["known"].get(nid, []).size()}}
+			"institutions": c_inst, "income_raw": income, "urban": urban, "modernisation": modern, "techs": state.tech["known"].get(nid, []).size()}}
 
 
 static func check_victory(state: GameState, rules: Dictionary) -> Dictionary:

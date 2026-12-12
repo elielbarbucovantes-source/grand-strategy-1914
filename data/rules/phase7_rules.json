@@ -42,7 +42,9 @@
   "victory": {
     "military": {"threshold": 0.9, "require_controlled_not_occupied": true, "ally_territory_counts": false, "contested_counts": false},
     "hdi": {"indicators": ["life_expectancy", "education", "income", "food_security", "stability"],
-      "relative_threshold": 1.25, "duration_months": 6, "min_population": 5000000, "min_industry": 0.3},
+      "relative_threshold": 1.25, "duration_months": 6, "min_population": 5000000, "min_industry": 0.3,
+      "income_model": {"_statut": "MATURITY 06 lot 3 : urbanisation historique + modernisation industrielle (PROPOSE)", "urban_weight": 0.25, "urban_reference": 0.8, "modernisation_weight": 0.3, "modernisation_reference": 2.0},
+      "institutions_model": {"_statut": "MATURITY 06 lot 3 : confiance, stabilite, tensions, guerre (PROPOSE)", "trust_weight": 0.5, "stability_weight": 0.5, "tension_reference": 25, "tension_weight": 0.5, "war_penalty": 0.1, "reputation_weight": 0.0}},
     "diplomatic": {"requires_all_participants": true, "name": "traite_paix_unite", "reserves_allowed": true},
     "endgame": {"summary_months": 12, "final_save": true, "ties_allowed": true}
   },
