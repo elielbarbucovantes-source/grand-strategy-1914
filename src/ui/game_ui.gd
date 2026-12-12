@@ -1039,6 +1039,11 @@ func _page_politics() -> void:
 		var g: Dictionary = groups[gid]
 		_rich(box, "%s : influence %.0f, satisfaction %.0f (%s)" % [gid, float(g["influence"]),
 			float(g["satisfaction"]), str(g["interests"])])
+	var dev_cfg: Dictionary = session.rules["phase7"]["politics"].get("development_capital", {})
+	_rich(box, "\n[b]Capital de développement[/b] : %.0f / %.0f — chaque réforme sociale (social_reform) l'augmente de %.0f, durablement, et relève l'IDH (jusqu'à +%.2f). Elle coûte de l'argent et de la stabilité ; %d mois minimum entre deux réformes." % [
+		float(pol["development_capital"]), float(dev_cfg.get("max", 100.0)),
+		float(dev_cfg.get("gain_per_social_reform", 0.0)), float(dev_cfg.get("hdi_weight", 0.0)),
+		int(dev_cfg.get("social_reform_cooldown_months", 0))])
 	_rich(box, "\n[b]Décisions gouvernementales[/b]")
 	for kind: String in session.rules["phase7"]["politics"]["decisions"]["costs"]:
 		_button(box, kind, func() -> void: _queue(Orders.political_decision(me, kind)))
@@ -1060,9 +1065,12 @@ func _page_victory() -> void:
 	_rich(box, "\n[b]1. Victoire militaire[/b] — contrôle %.1f %% (seuil %.0f %%)." % [
 		100.0 * share, 100.0 * float(rules_v["military"]["threshold"])])
 	var hdi := VictorySystem.hdi(session.state, me, session.rules["phase7"])
-	_rich(box, "[b]2. Développement humain[/b] — score %.3f, population %d, industrie %.2f (seuil relatif %.2f sur %d mois)." % [
-		float(hdi["score"]), int(hdi["population"]), float(hdi["industry"]),
-		float(rules_v["hdi"]["relative_threshold"]), int(rules_v["hdi"]["duration_months"])])
+	var prog := VictorySystem.hdi_progress(session.state, me, session.rules["phase7"])
+	_rich(box, "[b]2. Développement humain[/b] — score %.3f, médiane des autres États %.3f, rapport %.2f (seuil %.2f, à tenir %d mois : %d atteint). Population %d, industrie %.2f, capital de développement %.0f." % [
+		float(hdi["score"]), float(prog["median"]), float(prog["ratio"]),
+		float(rules_v["hdi"]["relative_threshold"]), int(rules_v["hdi"]["duration_months"]), int(prog["streak"]),
+		int(hdi["population"]), float(hdi["industry"]),
+		float(PoliticalSystem.summary(session.state, me)["development_capital"])])
 	var universal := false
 	for t: Dictionary in session.state.diplomacy["peace_treaties"]:
 		if str(t.get("type", "")) == "universal" and str(t.get("status", "")) == "active":

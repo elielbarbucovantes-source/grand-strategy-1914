@@ -314,3 +314,78 @@ func test_hdi_income_and_institutions_vary_by_state() -> void:
 	scores.sort()
 	var ratio := float(scores[-1]) / float(scores[scores.size() / 2])
 	runner.check(ratio < 1.2, "départ : ratio du meneur sous le seuil (%.3f)" % ratio)
+
+
+func test_development_capital_from_social_reform_raises_hdi() -> void:
+	# Lot 3 (décision du directeur) : capital de développement cumulatif, alimenté par les seules
+	# réformes sociales payées ; il relève l'IDH, borné ; seuil (1,25) et durée inchangés.
+	var s := _session()
+	var p7: Dictionary = s.rules["phase7"]
+	var dev: Dictionary = p7["politics"]["development_capital"]
+	runner.check(float(p7["victory"]["hdi"]["relative_threshold"]) == 1.25, "seuil IDH inchangé (1,25)")
+	var pol := PoliticalSystem.ensure(s.state, "france", p7)
+	var h0 := float(VictorySystem.hdi(s.state, "france", p7)["score"])
+	runner.check(float(PoliticalSystem.summary(s.state, "france")["development_capital"]) == 0.0, "capital nul au départ")
+	# Une décision qui n'est pas une réforme sociale n'investit rien.
+	s.state.economy["stocks"]["france"]["money"] = 1000.0
+	runner.check(PoliticalSystem.apply_decision(s.state, "france", "public_spending", p7) == "", "dépense publique acceptée")
+	runner.check(float(pol.get("development_capital", 0.0)) == 0.0, "dépense publique : pas de capital")
+	# Réforme sociale : coût réel (argent, stabilité) et capital acquis.
+	var money0 := float(s.state.economy["stocks"]["france"]["money"])
+	var stab0 := float(pol["stability"])
+	runner.check(PoliticalSystem.apply_decision(s.state, "france", "social_reform", p7) == "", "réforme sociale acceptée")
+	runner.check(float(s.state.economy["stocks"]["france"]["money"]) < money0 and float(pol["stability"]) < stab0, "réforme payée en argent et stabilité")
+	runner.check(is_equal_approx(float(pol["development_capital"]), float(dev["gain_per_social_reform"])), "capital +%s" % str(dev["gain_per_social_reform"]))
+	# Effet IDH : capital au plafond → +hdi_weight exactement (stabilité restaurée pour isoler l'effet).
+	pol["stability"] = stab0
+	pol["development_capital"] = 1000.0
+	var h_max := float(VictorySystem.hdi(s.state, "france", p7)["score"])
+	runner.check(is_equal_approx(h_max - h0, float(dev["hdi_weight"])), "bonus IDH borné à %.2f (%.4f)" % [float(dev["hdi_weight"]), h_max - h0])
+	# Sans réforme, aucune IA n'accumule : la personnalité « réformateur » n'est attribuée à aucun État.
+	s.state.turn = 0
+	for i in 24:
+		s.end_turn()
+	var holders: Array = []
+	for nid: String in s.state.nation_order:
+		if nid != "france" and float(PoliticalSystem.summary(s.state, nid)["development_capital"]) > 0.0:
+			holders.append(nid)
+	runner.check(holders.is_empty(), "IA : aucun capital sans réforme choisie (%s)" % str(holders))
+	var prog := VictorySystem.hdi_progress(s.state, "france", p7)
+	runner.check(float(prog["ratio"]) > 0.0 and prog.has("streak"), "progression IDH exposée au joueur")
+
+
+func test_development_capital_save_v10_and_turn_cadence() -> void:
+	var s := _session()
+	var p7: Dictionary = s.rules["phase7"]
+	DirAccess.make_dir_recursive_absolute("user://test_saves")
+	# Sauvegarde v10 sans le champ (aucune réforme) : rechargée avec un capital nul.
+	var old_path := "user://test_saves/mat06_devcap_absent.json"
+	runner.check(SaveRepository.save(old_path, s.state, s.world, s.rules) == "", "sauvegarde sans capital")
+	var old_loaded := SaveRepository.load_save(old_path, s.world, s.rules)
+	runner.check(not old_loaded.has("error"), "rechargement sans capital")
+	var old_state: GameState = old_loaded["state"]
+	runner.check(float(PoliticalSystem.summary(old_state, "france")["development_capital"]) == 0.0, "capital absent → 0")
+	runner.check(is_equal_approx(float(VictorySystem.hdi(old_state, "france", p7)["score"]), float(VictorySystem.hdi(s.state, "france", p7)["score"])), "IDH identique après rechargement")
+	# Cadence : au plus `max_per_turn` décisions par tour, chacune payée (stabilité -5).
+	s.state.economy["stocks"]["france"]["money"] = 1000.0
+	var pol := PoliticalSystem.ensure(s.state, "france", p7)
+	var stab0 := float(pol["stability"])
+	var cooldown := int(p7["politics"]["development_capital"]["social_reform_cooldown_months"])
+	runner.check(cooldown == 10, "délai entre réformes lu dans la règle (%d)" % cooldown)
+	runner.check(PoliticalSystem.apply_decision(s.state, "france", "social_reform", p7) == "", "1re réforme")
+	runner.check(PoliticalSystem.apply_decision(s.state, "france", "social_reform", p7) != "", "2e réforme du même tour refusée")
+	s.state.turn += cooldown - 1
+	runner.check(PoliticalSystem.apply_decision(s.state, "france", "social_reform", p7) != "", "réforme refusée avant le délai")
+	runner.check(PoliticalSystem.apply_decision(s.state, "france", "political_concession", p7) == "", "autres décisions non concernées")
+	s.state.turn += 1
+	runner.check(PoliticalSystem.apply_decision(s.state, "france", "social_reform", p7) == "", "réforme acceptée après le délai")
+	runner.check(is_equal_approx(float(pol["development_capital"]), 4.0) and is_equal_approx(float(pol["stability"]), stab0 - 10.0 + 5.0),
+		"deux réformes : capital 4, stabilité -10 +5 (%.1f, %.1f)" % [float(pol["development_capital"]), float(pol["stability"])])
+	# Capital non nul : conservé à l'identique par sauvegarde v10.
+	var path := "user://test_saves/mat06_devcap.json"
+	runner.check(SaveRepository.save(path, s.state, s.world, s.rules) == "", "sauvegarde avec capital")
+	var loaded := SaveRepository.load_save(path, s.world, s.rules)
+	runner.check(not loaded.has("error"), "rechargement avec capital")
+	var st: GameState = loaded["state"]
+	runner.check(is_equal_approx(float(PoliticalSystem.summary(st, "france")["development_capital"]), 4.0), "capital conservé")
+	runner.check(st.checksum() == s.state.checksum(), "empreinte identique")

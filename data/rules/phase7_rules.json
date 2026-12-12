@@ -37,7 +37,9 @@
       "costs": {"social_reform": {"money": 20, "stability": -5}, "fiscal_reform": {"money": 10, "institution_trust": -3},
         "public_spending": {"money": 25, "popularity": 8}, "cohesion_campaign": {"money": 15, "social_tension": -8},
         "political_concession": {"stability": 5, "institution_trust": -4}, "mobilization_effort": {"war_support": 10, "social_tension": 12}}
-    }
+    },
+    "development_capital": {"_statut": "MATURITY 06 lot 3 : capital de developpement cumulatif, alimente par les reformes sociales (decision du directeur)",
+      "gain_per_social_reform": 2.0, "max": 100.0, "hdi_weight": 0.2, "social_reform_cooldown_months": 10}
   },
   "victory": {
     "military": {"threshold": 0.9, "require_controlled_not_occupied": true, "ally_territory_counts": false, "contested_counts": false},

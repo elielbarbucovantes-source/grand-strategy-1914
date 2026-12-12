@@ -92,10 +92,32 @@ static func hdi(state: GameState, nid: String, rules: Dictionary) -> Dictionary:
 	var c_income := clampf(c_income_dev, 0.0, 1.0)
 	var c_food := clampf(avg_food, 0.0, 1.2) / 1.2
 	var c_inst := c_inst_dev
-	var score := (c_life + c_edu + c_income + c_food + c_inst) / 5.0
+	# MATURITY 06 lot 3 (décision du directeur) : capital de développement cumulatif, accumulé
+	# par les réformes sociales que l'État choisit de payer. Il s'ajoute au score moyen,
+	# borné à `hdi_weight` ; le seuil relatif (1,25), la durée et la médiane sont inchangés.
+	var dev_cfg: Dictionary = (rules.get("politics", {}) as Dictionary).get("development_capital", {})
+	var dev_max := maxf(0.0001, float(dev_cfg.get("max", 100.0)))
+	var c_dev := clampf(float(p.get("development_capital", 0.0)) / dev_max, 0.0, 1.0)
+	var score := (c_life + c_edu + c_income + c_food + c_inst) / 5.0 + c_dev * float(dev_cfg.get("hdi_weight", 0.0))
 	return {"score": score, "population": pop, "industry": industry, "food": avg_food,
 		"components": {"life": c_life, "education": c_edu, "income": c_income, "food": c_food,
-			"institutions": c_inst, "income_raw": income, "urban": urban, "modernisation": modern, "techs": state.tech["known"].get(nid, []).size()}}
+			"institutions": c_inst, "development_capital": c_dev, "income_raw": income, "urban": urban, "modernisation": modern, "techs": state.tech["known"].get(nid, []).size()}}
+
+
+## MATURITY 06 lot 3 : progression IDH lisible par le joueur (lecture seule, aucun état modifié
+## hormis la création paresseuse de l'état politique par `hdi`, déjà existante).
+static func hdi_progress(state: GameState, nid: String, rules: Dictionary) -> Dictionary:
+	var mine := float(hdi(state, nid, rules)["score"])
+	var others: Array = []
+	for oid: String in state.nation_order:
+		if oid != nid:
+			others.append(float(hdi(state, oid, rules)["score"]))
+	others.sort()
+	var median := 0.5
+	if others.size() > 0:
+		median = float(others[others.size() / 2])
+	return {"score": mine, "median": median, "ratio": mine / maxf(0.0001, median),
+		"streak": int(state.victory.get(nid + "_hdi_streak", 0))}
 
 
 static func check_victory(state: GameState, rules: Dictionary) -> Dictionary:

@@ -104,6 +104,14 @@ static func apply_decision(state: GameState, nid: String, kind: String, rules: D
 			n_done += 1
 	if n_done >= int(cfg.get("decisions", {}).get("max_per_turn", 2)):
 		return "nombre maximal de décisions atteint"
+	# MATURITY 06 lot 3 : une réforme sociale (qui alimente le capital de développement) exige
+	# un délai entre deux réformes ; sans lui, réforme + concession chaque mois donnait une
+	# victoire IDH en 45 tours (mesuré). 10 mois = rythme que la stabilité permet de toute façon.
+	if kind == "social_reform":
+		var cooldown := int((cfg.get("development_capital", {}) as Dictionary).get("social_reform_cooldown_months", 0))
+		for d: Dictionary in state.politics["decisions"]:
+			if str(d["nation"]) == nid and str(d["kind"]) == "social_reform" and state.turn - int(d["turn"]) < cooldown:
+				return "réforme sociale trop récente (délai %d mois)" % cooldown
 	var effects: Dictionary = costs[kind]
 	var stocks: Dictionary = state.economy["stocks"].get(nid, {})
 	if effects.has("money") and float(stocks.get("money", 0.0)) < float(effects["money"]):
@@ -113,6 +121,13 @@ static func apply_decision(state: GameState, nid: String, kind: String, rules: D
 			stocks["money"] = float(stocks.get("money", 0.0)) - float(effects[key])
 		elif p.has(key):
 			p[key] = _clamp(float(p[key]) + float(effects[key]), cfg)
+	# MATURITY 06 lot 3 : une réforme sociale réalisée (payée en argent et en stabilité) investit
+	# durablement dans le capital de développement (écoles, santé, administration). Acquis
+	# cumulatif, sans usure, borné ; il ne pèse que sur l'IDH. Paramètres : politics.development_capital.
+	var dev_cfg: Dictionary = cfg.get("development_capital", {})
+	if kind == "social_reform" and float(dev_cfg.get("gain_per_social_reform", 0.0)) > 0.0:
+		p["development_capital"] = minf(float(dev_cfg.get("max", 100.0)),
+			float(p.get("development_capital", 0.0)) + float(dev_cfg["gain_per_social_reform"]))
 	(state.politics["decisions"] as Array).append({"turn": state.turn, "nation": nid, "kind": kind})
 	(p["history"] as Array).append({"turn": state.turn, "event": "decision", "kind": kind})
 	return ""
@@ -155,4 +170,5 @@ static func summary(state: GameState, nid: String) -> Dictionary:
 	var p: Dictionary = ensure(state, nid, {})
 	return {"stability": p["stability"], "cohesion": p["cohesion"], "popularity": p["popularity"],
 		"social_tension": p["social_tension"], "war_support": p["war_support"],
-		"trust": p["institution_trust"], "regime": p["regime"], "crisis": p["active_crisis"]}
+		"trust": p["institution_trust"], "regime": p["regime"], "crisis": p["active_crisis"],
+		"development_capital": float(p.get("development_capital", 0.0))}

@@ -336,3 +336,43 @@ Le « joueur qui vise » est un proxy : il reprend l'économie, la politique et 
 | 2026 | aucune | 1,114 / 1,162 / 1,128 / 1,119 | `435faf2e…` |
 
 **Objectif non atteint à ce stade** : rien ne démontre encore qu'un pays qui vise la victoire HDI puisse l'obtenir. Le prochain chantier, une mécanique cumulative, en est l'objet.
+
+### 12.5 Chantier capital de développement (victoire IDH atteignable si on la vise)
+
+**Décision du directeur** : mécanique cumulative, proposée puis acceptée avant implémentation ; seuil 1,25, durée 6 mois et médiane inchangés.
+
+**Constats de départ (mesurés)** :
+- la décision `social_reform` coûtait 20 d'argent et 5 de stabilité, sans aucun effet positif ;
+- aucune IA ne la prend : la personnalité « reformer » n'est attribuée à aucun des 22 États ;
+- le frein réel est la stabilité (+0,5 par mois) : un joueur qui réforme dès que sa stabilité atteint 60 réforme tous les 10 mois, soit 47 fois en 480 tours. L'argent n'est pas limitant (≈ 290 000 en fin de campagne).
+
+**Mécanique** (`politics.development_capital`, `phase7_rules.json`) :
+- chaque réforme sociale réalisée ajoute 2 au capital de développement de l'État (plafond 100, sans usure) ;
+- l'IDH reçoit `0,2 × capital / 100` en plus de la moyenne des cinq composantes ;
+- **garde-fou** : 10 mois minimum entre deux réformes sociales. Sans lui, réforme + concession politique à chaque tour donnait une victoire au tour 45 (mesuré, France graine 1914). Avec lui, le même contournement gagne au tour 407 : plus aucun raccourci ;
+- le champ est stocké dans l'état politique avec une valeur par défaut nulle ; les sauvegardes v10 sans ce champ se chargent avec un capital nul (test) ;
+- l'interface montre le capital (page Politique) ainsi que le rapport à la médiane et les mois tenus (page Victoire).
+
+**Campagnes réelles de 480 tours, victoire active, joueur qui réforme dès que sa stabilité atteint 60** :
+
+| Joueur | Graine | Sans capital (lot 3) | Avec capital |
+|---|---|---|---|
+| Royaume-Uni | 7 | ratio max 1,09, pas de victoire | **victoire IDH au tour 307 (26 ans)** |
+| France | 1914 | ratio max 1,03, pas de victoire | **victoire IDH au tour 417 (35 ans)** |
+| France | 2026 | — | **victoire IDH au tour 416 (35 ans)** |
+| France, contournement réforme + concession | 1914 | — | victoire au tour 407 (34 ans) ; confiance 0,3 |
+
+**Parties sans joueur actif (IA seule, joueur passif)**, avec checksums identiques aux références du §12.4, ce qui prouve que rien ne change quand personne ne réforme :
+
+| Graine | Victoire | Checksum |
+|---|---|---|
+| 1914 | aucune | `957e8e37…` (identique) |
+| 7 | aucune | `ae315b7c…` (identique) |
+| 2026 | aucune | `435faf2e…` (identique) |
+
+**Limite connue, non traitée ici** : la concession politique répétée chaque mois fait monter la stabilité à 100 et descendre la confiance à 0,3, sans aucune crise. C'est un défaut d'équilibrage antérieur, à décider séparément.
+
+**Validation** :
+- tests M06 : 20/20 (nouveaux tests du capital, de la cadence et des sauvegardes v10) ;
+- suite complète, exécutée sur vega puis sur cassiopée : 348 réussis, 0 échec, UI validée, UI bataille validée, UI R03 0 échec, EXIT=0 (le message « Parse JSON failed » existait déjà au lot 2) ;
+- chef de projet : « À CORRIGER » à la première revue (rythme, sauvegardes, résultats réels), puis VALIDÉ après le délai de 10 mois et les mesures ci-dessus.
