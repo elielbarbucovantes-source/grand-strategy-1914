@@ -466,3 +466,69 @@ Effectifs : identiques à moins de 70 soldats près pour les graines 7 et 2026. 
 - test de fumée R03 étendu (§10) : objectifs, statut traduit, barre supérieure, aide, titre, textes de l'Industrie et de l'Économie, libellé de la décision.
 - revue du chef de projet : « À CORRIGER », car la liste du mois pouvait annoncer une réforme possible alors que le plafond de décisions du mois était atteint. Corrigé : elle compte désormais les décisions appliquées et en file, et déduit le trésor qu'elles engagent. Un test couvre ce cas (le moteur refuse effectivement la réforme). Verdict ensuite : VALIDÉ ;
 - suite complète sur le code final : 356 réussis, 0 échec, UI validée, UI bataille validée, UI R03 0 échec, EXIT=0.
+
+### 12.8 Lot 6 — décisions du directeur sur les points ouverts
+
+**Décisions (13/12/2026)** :
+1. traité universel à la majorité qualifiée : 80 % des autres États, dont toutes les grandes puissances ;
+2. l'IA négocie le droit de passage faute d'itinéraire commercial ;
+3. concession politique : délai entre deux concessions, et crise possible quand la confiance est trop basse ;
+4. victoire IDH visée en 30 ans environ, en relevant le gain par réforme ; le seuil de 1,25 est inchangé ;
+5. le remplacement économique des effectifs reste désactivé jusqu'à la partie test du directeur.
+
+**Réalisation** :
+- **Traité** — `PeaceSystem.universal_verdict`, avec la règle `diplomacy.peace.universal_signature` (`min_acceptance_share` 0,8, `great_powers_required` vrai) :
+  - il faut 17 acceptations sur 21 ;
+  - une seule grande puissance contre suffit à bloquer le traité ;
+  - seuls les États acceptants signent ;
+  - la condition des 90 % de régions détenues par les signataires est inchangée ;
+  - la signature ne clôt que les guerres entre signataires ;
+  - les critères d'acceptation de chaque État sont inchangés.
+- **Concession** :
+  - délai de 6 mois (`politics.decisions.cooldown_months`) ;
+  - crise de « défiance envers les institutions » quand la confiance passe sous 25 (`crisis.trust_threshold`), levée quand elle remonte au-dessus.
+  - L'interface grise le bouton de toute décision soumise à un délai.
+- **Passage** : chaque besoin réel est suivi séparément. Quand l'un d'eux n'aboutit à aucune commande faute d'itinéraire, même si d'autres besoins ont été commandés dans le mois, l'IA demande un accord de passage (réciproque) à un voisin terrestre qui produit la ressource.
+  - Le voisin répond selon ses règles habituelles.
+  - Un refus n'est pas réitéré avant 12 tours, et il y a au plus une demande par mois.
+  - Ces accords comptent dans la limite des alliances (2 par État).
+- **Correctif mis au jour par le lot 6** : un exportateur ne vend plus que l'excédent au-delà de sa propre réserve, industrie et armée comprises. C'est la même réserve que pour ses propres achats ; la vue de l'IA reçoit `own_reserves`. Avant ce correctif, la Belgique vendait le charbon de son armée.
+- **IDH** : `gain_per_social_reform` passe de 2 à 2,5.
+
+**Mesures** :
+
+Victoire IDH visée (480 tours). Les colonnes « Gain 2 » et « Gain 3 » sont des essais intermédiaires ; la dernière colonne correspond au code final, après le correctif du suivi par besoin :
+
+| Joueur | Graine | Gain 2 | Gain 3 | **Gain 2,5 (final)** |
+|---|---|---|---|---|
+| Royaume-Uni | 7 | T460 | T246 | **T328 (27 ans)** |
+| France | 1914 | T476 | T275 | **T318 (26,5 ans)** |
+| France | 2026 | T471 | T300 | **T347 (29 ans)** |
+
+Contrôles passifs de 480 tours (code final) : aucune victoire ; meneur IDH entre 1,07 et 1,10 fois la médiane ; aucune région n'a changé de mains ; aucune crise de défiance chez l'IA. Ce sont les nouvelles empreintes de référence :
+
+| Graine | Empreinte |
+|---|---|
+| 1914 | `5ea052e4…` |
+| 7 | `04e33850…` |
+| 2026 | `419a8b2a…` |
+
+IA seule, 240 tours, avant le lot 6 (cf7ea00) → après (code final) :
+
+| Graine | Expéditions | Guerres | Passages actifs | Ravitaillement moyen | Ravitaillement des petits États |
+|---|---|---|---|---|---|
+| 1914 | 675 → 605 | 3 → 3 | 0 → 2 | 0,823 → 0,763 | 0,782 → 0,756 |
+| 7 | 1 177 → 1 301 | 2 → 2 | 0 → 3 | 0,890 → 0,899 | 0,800 → 0,770 |
+| 2026 | 687 → 944 | 3 → 3 | 0 → 4 | 0,809 → 0,817 | 0,775 → 0,756 |
+
+Aucune région n'a changé de mains dans les trois graines.
+
+Sur 24 tours (graine 1914), on compte 25 demandes de passage, dont 13 acceptées ; les demandes d'achat passent de 42 à 164 et les expéditions de 9 à 33.
+
+**Limites constatées** :
+- Les petits États ont désormais des itinéraires : la Suisse, le Luxembourg et les Pays-Bas importent du charbon. Leur ravitaillement militaire ne progresse pourtant pas, car le charbon manque globalement et presque tous restaient à 0,756 avant le lot 6.
+- Diagnostic sur une version intermédiaire (graine 1914) : la Belgique, qui seule avait du charbon et un ravitaillement de 1,0, l'a vendu ou consommé (le fer importé relance son industrie). C'est ce qui a conduit au correctif de la réserve de l'exportateur.
+- Les accords de passage occupent des places d'alliance : 15 propositions d'alliance en 24 tours, contre 21 auparavant.
+- Graine 1914 : moins d'expéditions (675 → 605) et un ravitaillement moyen plus bas (0,823 → 0,763). Les exportateurs gardent désormais leur réserve, et le charbon est rare. La cause précise n'est pas établie.
+- Des mesures intermédiaires, prises avant le correctif du suivi par besoin, montraient une guerre de plus dans deux graines ; ce n'est plus le cas avec le code final.
+- Le test de restauration 01 « propositions bornées » distingue désormais le bruit diplomatique (toujours < 150) des demandes d'achat, bornées par leur propre règle.

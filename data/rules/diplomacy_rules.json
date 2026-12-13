@@ -168,6 +168,11 @@
     "universal_peace_name": "universal_pact",
     "universal_peace_requires_regions": 0.9,
     "universal_reproposal_cooldown_turns": 12,
+    "universal_signature": {
+      "_statut": "MATURITY 06 lot 6 (decision du directeur) : majorite qualifiee au lieu de l'unanimite ; seuls les Etats acceptants signent",
+      "min_acceptance_share": 0.8,
+      "great_powers_required": true
+    },
     "universal_acceptance": {
       "_statut": "MATURITY 06 lot 3 : facteurs de situation (seuil d'acceptation inchange a 25). Parametres PROPOSES.",
       "dependence_weight": 0.1,

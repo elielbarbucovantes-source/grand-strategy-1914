@@ -74,6 +74,7 @@
     "trade_max_order": 8.0,
     "refusal_memory_turns": 6,
     "exporter_max_sell_share": 0.5,
+    "transit_requests": {"_statut": "MATURITY 06 lot 6 (decision du directeur) : faute d'itineraire, l'IA propose un accord de passage a un voisin producteur ; le voisin decide selon ses regles habituelles", "enabled": true, "retry_turns": 12},
     "personalities": {
       "industrial": {"military": 0.35, "heavy": 0.3, "agriculture": 0.15, "stocks": 0.1, "trade": 0.1},
       "stability": {"military": 0.15, "heavy": 0.15, "agriculture": 0.4, "stocks": 0.2, "trade": 0.1},

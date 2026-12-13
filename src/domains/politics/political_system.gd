@@ -70,26 +70,41 @@ static func monthly(state: GameState, nid: String, rules: Dictionary) -> void:
 
 static func _update_crisis(state: GameState, nid: String, p: Dictionary, cfg: Dictionary) -> void:
 	var ccfg: Dictionary = cfg.get("crisis", {})
+	# MATURITY 06 lot 6 : une confiance institutionnelle effondrée déclenche aussi une crise
+	# (sans seuil configuré, comportement antérieur inchangé).
+	var trust_low := ccfg.has("trust_threshold") \
+		and float(p.get("institution_trust", 60.0)) <= float(ccfg["trust_threshold"])
 	var trigger := float(p["social_tension"]) >= float(ccfg.get("tension_threshold", 75)) \
 		or float(p["stability"]) <= float(ccfg.get("stability_threshold", 25)) \
-		or float(p["popularity"]) <= float(ccfg.get("popularity_threshold", 20))
+		or float(p["popularity"]) <= float(ccfg.get("popularity_threshold", 20)) \
+		or trust_low
 	if str(p["active_crisis"]) == "" and trigger:
 		var cid := state.new_id("internal_crisis")
 		p["active_crisis"] = cid
 		(state.politics["crises"] as Array).append({"id": cid, "nation": nid, "turn": state.turn,
-			"reason": "tensions internes", "status": "active", "intensity": 50.0})
+			"reason": "défiance envers les institutions" if trust_low else "tensions internes",
+			"status": "active", "intensity": 50.0})
 		(p["history"] as Array).append({"turn": state.turn, "event": "crisis_started", "id": cid})
 		state.log_event("politique", "Crise intérieure en %s." % state.nations[nid]["name_fr"], [nid])
 	elif str(p["active_crisis"]) != "":
 		for cr: Dictionary in state.politics["crises"]:
 			if str(cr["id"]) == str(p["active_crisis"]) and str(cr["status"]) == "active":
-				if float(p["social_tension"]) < 50.0 and float(p["stability"]) > 40.0:
+				if float(p["social_tension"]) < 50.0 and float(p["stability"]) > 40.0 and not trust_low:
 					cr["status"] = "resolved"
 					cr["resolved_turn"] = state.turn
 					p["active_crisis"] = ""
 					(p["history"] as Array).append({"turn": state.turn, "event": "crisis_resolved"})
 				else:
 					cr["intensity"] = clampf(float(cr["intensity"]) + float(ccfg.get("escalation_per_turn", 3)), 0, 100)
+
+
+## Délai minimal entre deux décisions du même type (réforme sociale : lot 3 ; concession : lot 6).
+static func cooldown_months(kind: String, cfg: Dictionary) -> int:
+	if kind == "social_reform":
+		return int((cfg.get("development_capital", {}) as Dictionary).get("social_reform_cooldown_months", 0))
+	var table: Dictionary = (cfg.get("decisions", {}) as Dictionary).get("cooldown_months", {})
+	var v: Variant = table.get(kind, 0)
+	return int(v) if (v is int or v is float) else 0
 
 
 static func apply_decision(state: GameState, nid: String, kind: String, rules: Dictionary) -> String:
@@ -107,11 +122,13 @@ static func apply_decision(state: GameState, nid: String, kind: String, rules: D
 	# MATURITY 06 lot 3 : une réforme sociale (qui alimente le capital de développement) exige
 	# un délai entre deux réformes ; sans lui, réforme + concession chaque mois donnait une
 	# victoire IDH en 45 tours (mesuré). 10 mois = rythme que la stabilité permet de toute façon.
-	if kind == "social_reform":
-		var cooldown := int((cfg.get("development_capital", {}) as Dictionary).get("social_reform_cooldown_months", 0))
+	var cooldown := cooldown_months(kind, cfg)
+	if cooldown > 0:
 		for d: Dictionary in state.politics["decisions"]:
-			if str(d["nation"]) == nid and str(d["kind"]) == "social_reform" and state.turn - int(d["turn"]) < cooldown:
-				return "réforme sociale trop récente (délai %d mois)" % cooldown
+			if str(d["nation"]) == nid and str(d["kind"]) == kind and state.turn - int(d["turn"]) < cooldown:
+				if kind == "social_reform":
+					return "réforme sociale trop récente (délai %d mois)" % cooldown
+				return "décision trop récente (délai %d mois)" % cooldown
 	var effects: Dictionary = costs[kind]
 	var stocks: Dictionary = state.economy["stocks"].get(nid, {})
 	if effects.has("money") and float(stocks.get("money", 0.0)) < float(effects["money"]):

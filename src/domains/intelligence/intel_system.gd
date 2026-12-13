@@ -53,6 +53,17 @@ static func proposal_window(rules: Dictionary) -> int:
 	return 2 * longest
 
 
+## MATURITY 06 lot 6 : réserve stratégique de l'État pour chaque ressource (même calcul que ses
+## propres achats, EconomicAI._reserve) ; elle borne ce qu'il accepte de vendre.
+static func _own_reserves(state: GameState, nation: String, rules: Dictionary) -> Dictionary:
+	var model: Dictionary = rules.get("economy_model", {})
+	var alloc: Dictionary = state.nations[nation].get("industry_allocation", {})
+	var out := {}
+	for res: String in model.get("resources", []):
+		out[res] = EconomicAI._reserve(state, nation, res, model, alloc, alloc)
+	return out
+
+
 static func view_for(state: GameState, world: WorldMap, nation: String, rules: Dictionary = {}) -> Dictionary:
 	var seen := visible_regions(state, world, nation)
 	var window := proposal_window(rules)
@@ -110,6 +121,8 @@ static func view_for(state: GameState, world: WorldMap, nation: String, rules: D
 				and (str(p.get("status", "")) == "pending" or state.turn - int(p.get("turn", 0)) < window)).duplicate(true),
 		"own_money": float(state.economy["stocks"].get(nation, {}).get("money", 0.0)),
 		"own_stocks": (state.economy["stocks"].get(nation, {}) as Dictionary).duplicate(true),
+		# MATURITY 06 lot 6 : réserve propre (industrie + armée), information interne du gouvernement.
+		"own_reserves": _own_reserves(state, nation, rules),
 		"own_stability": float((state.politics["states"].get(nation, {}) as Dictionary).get("stability", 65.0)),
 		"own_government_turn": int((state.politics["states"].get(nation, {}) as Dictionary).get("government_turn", -1)),
 		"own_dependence": _own_dependence(state, nation),

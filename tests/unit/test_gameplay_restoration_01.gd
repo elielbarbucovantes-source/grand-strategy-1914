@@ -245,8 +245,22 @@ func test_proposals_are_bounded() -> void:
 	var s := _session()
 	for i in 24:
 		s.end_turn()
-	var props := _count_orders(s, "propose_agreement")
+	# MATURITY 06 lot 6 : depuis que le commerce fonctionne (lots 4 et 6), les demandes d'achat
+	# sont des besoins économiques bornés par leur propre règle (max_trade_orders_per_month) ;
+	# le bruit diplomatique proprement dit reste borné à 150 comme avant.
+	var props := 0
+	var purchases := 0
+	for h: Dictionary in s.state.orders_history:
+		for o: Dictionary in h.get("orders", []):
+			if str(o["type"]) != "propose_agreement":
+				continue
+			if str(o.get("kind", "")) == "trade" and str((o.get("terms", {}) as Dictionary).get("request", "")) == "purchase":
+				purchases += 1
+			else:
+				props += 1
 	runner.check(props < 150, "propositions diplomatiques bornées (%d / 24 tours)" % props)
+	var cap := int(s.rules["economy_model"]["ai"]["max_trade_orders_per_month"]) * (s.state.nation_order.size() - 1) * 24
+	runner.check(purchases <= cap, "demandes d'achat bornées par la règle (%d ≤ %d)" % [purchases, cap])
 
 
 func test_no_false_hdi_victory_in_early_campaign() -> void:

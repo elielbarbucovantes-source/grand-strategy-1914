@@ -45,11 +45,15 @@ static func condition_label(condition: String) -> String:
 
 ## Mois restant avant qu'une réforme sociale soit de nouveau acceptée (0 = possible ce mois).
 static func reform_wait(state: GameState, nid: String, p7: Dictionary) -> int:
-	var cooldown := int(((p7.get("politics", {}) as Dictionary).get("development_capital", {}) as Dictionary) \
-		.get("social_reform_cooldown_months", 0))
+	return decision_wait(state, nid, "social_reform", p7)
+
+
+## Mois restant avant qu'une décision soit de nouveau acceptée (délai lu dans la règle).
+static func decision_wait(state: GameState, nid: String, kind: String, p7: Dictionary) -> int:
+	var cooldown := PoliticalSystem.cooldown_months(kind, p7.get("politics", {}))
 	var wait := 0
 	for d: Dictionary in state.politics.get("decisions", []):
-		if str(d["nation"]) == nid and str(d["kind"]) == "social_reform":
+		if str(d["nation"]) == nid and str(d["kind"]) == kind:
 			wait = maxi(wait, cooldown - (state.turn - int(d["turn"])))
 	return maxi(0, wait)
 
@@ -133,11 +137,15 @@ static func objectives(session: GameSession) -> Array:
 	else:
 		var block := PeaceSystem.universal_proposal_block(st, me, session.rules)
 		treaty_adv.append(("Proposition possible depuis l'onglet Diplomatie." if block == "" else "Proposition impossible : %s." % block))
-	treaty_adv.append("Il faut l'accord de chacun des %d autres États ; un seul refus fait échouer le traité." % total)
+	var sig: Dictionary = PeaceSystem.cfg(session.rules).get("universal_signature", {})
+	var need := ceili(float(sig.get("min_acceptance_share", 1.0)) * total - 0.000001)
+	treaty_adv.append("Il faut %d acceptations sur %d%s ; seuls les États qui acceptent signent." % [need, total,
+		", dont toutes les grandes puissances" if bool(sig.get("great_powers_required", true)) else ""])
+	treaty_adv.append("Les signataires doivent aussi détenir au moins %.0f %% des régions." % (100.0 * float(PeaceSystem.cfg(session.rules).get("universal_peace_requires_regions", 0.9))))
 	treaty_adv.append("Les États en guerre ou méfiants refusent : la confiance se construit par les accords tenus.")
 	out.append({"id": "treaty", "title": "Traité de Paix et d'Unité Internationale",
-		"progress": 1.0 if signed else (float(accepted) / maxf(1.0, float(total)) if ustatus == "negotiating" else 0.0),
-		"status": "signé" if signed else ("%d / %d acceptations" % [accepted, total] if ustatus == "negotiating" else "non proposé" if ustatus == "none" else "dernière tentative : %s" % ustatus),
+		"progress": 1.0 if signed else (minf(1.0, float(accepted) / maxf(1.0, float(need))) if ustatus == "negotiating" else 0.0),
+		"status": "signé" if signed else ("%d / %d acceptations requises" % [accepted, need] if ustatus == "negotiating" else "non proposé" if ustatus == "none" else "dernière tentative : %s" % ustatus),
 		"advice": treaty_adv})
 	return out
 
@@ -193,6 +201,6 @@ static func help_text() -> String:
 		+ "[b]Trois façons de gagner[/b] (onglet [b]Victoire[/b], qui indique votre progression et la prochaine étape) :\n" \
 		+ "  1. [b]Militaire[/b] : contrôler 90 % des régions.\n" \
 		+ "  2. [b]Développement humain[/b] : un IDH d'au moins 1,25 × la médiane des autres États, tenu 6 mois. Voie longue (plusieurs décennies) : réformes sociales régulières, recherche, stabilité, paix.\n" \
-		+ "  3. [b]Traité universel[/b] : faire accepter le Traité de Paix et d'Unité Internationale par tous les autres États.\n\n" \
+		+ "  3. [b]Traité universel[/b] : faire accepter le Traité de Paix et d'Unité Internationale par une large majorité des autres États, dont toutes les grandes puissances.\n\n" \
 		+ "[b]Où agir[/b] : Politique (réformes, stabilité), Recherche (technologies), Économie (commerce, priorités industrielles), Diplomatie (accords, guerre, paix, traité), Armée (mobilisation ; déplacer une armée : la sélectionner sur la carte puis cliquer une région).\n\n" \
 		+ "La barre d'état en bas indique le résultat de chaque ordre et du mois écoulé. Cette aide reste accessible par le bouton « Aide »."

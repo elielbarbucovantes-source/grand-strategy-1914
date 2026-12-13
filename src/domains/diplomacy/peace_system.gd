@@ -192,15 +192,12 @@ static func respond_universal(state: GameState, proposal_id: String, nation: Str
 		state.nations[nation]["name_fr"], "accepte" if accept else "refuse",
 		(" : " + reason) if reason != "" else "."], [nation])
 	if responses.size() == participants.size():
-		var all_yes := true
-		for p: String in participants:
-			if not bool((responses[p] as Dictionary).get("accept", false)):
-				all_yes = false
-				break
-		if all_yes:
+		var verdict := universal_verdict(state, up, rules)
+		if bool(verdict["ok"]):
 			# STABILIZATION 01 : inclure le proposant comme signataire — l'ordre interne des
-			# participants ne doit pas déterminer le vainqueur.
-			var signatories: Array = [str(up["proposer"])] + (participants.duplicate(true) as Array)
+			# participants ne doit pas déterminer le vainqueur. MATURITY 06 lot 6 : seuls les
+			# États qui ont accepté signent ; aucun État n'est signataire sans son consentement.
+			var signatories: Array = [str(up["proposer"])] + (verdict["accepted"] as Array)
 			var result := universal_pact(state, signatories, rules)
 			if bool(result.get("ok", false)):
 				up["status"] = "signed"
@@ -209,8 +206,37 @@ static func respond_universal(state: GameState, proposal_id: String, nation: Str
 			up["status"] = "blocked"
 			return {"ok": false, "reason": str(result.get("reason", "conditions non réunies")), "signed": false}
 		up["status"] = "rejected"
-		return {"ok": false, "reason": "au moins un État a refusé", "signed": false}
+		return {"ok": false, "reason": str(verdict["reason"]), "signed": false}
 	return {"ok": true, "signed": false}
+
+
+## MATURITY 06 lot 6 (décision du directeur) : majorité qualifiée. Le traité est adopté si la part
+## d'acceptations atteint `min_acceptance_share` des participants ET, si `great_powers_required`,
+## si toutes les grandes puissances participantes (États jouables) ont accepté. Sans configuration,
+## l'unanimité historique s'applique. Les critères d'acceptation de chaque État ne changent pas.
+static func universal_verdict(state: GameState, up: Dictionary, rules: Dictionary) -> Dictionary:
+	var sig: Dictionary = cfg(rules).get("universal_signature", {})
+	var min_share := float(sig.get("min_acceptance_share", 1.0))
+	var gp_required := bool(sig.get("great_powers_required", true))
+	var participants: Array = up.get("participants", [])
+	var responses: Dictionary = up.get("responses", {})
+	var accepted: Array = []
+	var gp_refused: Array = []
+	for p: String in participants:
+		var yes := responses.has(p) and bool((responses[p] as Dictionary).get("accept", false))
+		if yes:
+			accepted.append(p)
+		elif gp_required and bool((state.nations.get(p, {}) as Dictionary).get("playable", false)):
+			gp_refused.append(p)
+	var share := float(accepted.size()) / maxf(1.0, float(participants.size()))
+	var reason := ""
+	if not gp_refused.is_empty():
+		reason = "grande(s) puissance(s) opposée(s) : %s" % ", ".join(gp_refused.map(
+			func(n: String) -> String: return str(state.nations[n]["name_fr"])))
+	elif share + 0.000001 < min_share:
+		reason = "majorité qualifiée non atteinte (%d / %d, %.0f %% requis)" % [accepted.size(), participants.size(), 100.0 * min_share]
+	return {"ok": reason == "", "reason": reason, "accepted": accepted, "share": share,
+		"required": ceili(min_share * participants.size() - 0.000001), "great_powers_refused": gp_refused}
 
 
 ## Une réponse IA par tour au plus, pour une signature progressive et observable.
@@ -302,7 +328,9 @@ static func universal_pact(state: GameState, nations: Array, rules: Dictionary, 
 		"sovereign_regions": sovereign_ok, "total_regions": total,
 		"history": [{"turn": state.turn, "action": "signed", "by": proposer}]}
 	(state.diplomacy["peace_treaties"] as Array).append(t)
-	# paix universelle : cesse les hostilités ; la souveraineté territoriale n'est PAS transférée ici.
-	state.wars.clear()
+	# paix universelle : cesse les hostilités entre signataires ; la souveraineté territoriale n'est
+	# PAS transférée ici. MATURITY 06 lot 6 : un non-signataire n'est pas engagé par le traité.
+	state.wars = state.wars.filter(func(w: Dictionary) -> bool:
+		return not (nations.has(str(w["a"])) and nations.has(str(w["b"]))))
 	state.log_event("paix", "Pacte universel d'unité internationale signé par %s." % str(nations), nations)
 	return {"ok": true, "treaty": t}

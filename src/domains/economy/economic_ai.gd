@@ -104,6 +104,7 @@ static func decide(state: GameState, net: TransportNetwork, rules: Dictionary, n
 	# une relation : même score, même tri, même état — décisions strictement identiques.
 	var scored: Array = []
 	var scored_ready := false
+	var unrouted := ""  # lot 6 : premier besoin examiné resté sans commande faute d'itinéraire
 	for entry: Array in needs:
 		if trade_orders >= max_trade:
 			break
@@ -125,6 +126,8 @@ static func decide(state: GameState, net: TransportNetwork, rules: Dictionary, n
 				if is_equal_approx(float(a[1]), float(b[1])):
 					return str(a[0]) < str(b[0])
 				return float(a[1]) > float(b[1]))
+		var placed := false
+		var no_route := false
 		for cand_entry: Array in scored:
 			var other := str(cand_entry[0])
 			if other == nid or state.at_war(nid, other) or not producers.has(other) or refused.has(other):
@@ -134,11 +137,71 @@ static func decide(state: GameState, net: TransportNetwork, rules: Dictionary, n
 			# selon ses propres stocks et consentements (MarketSystem).
 			var request := {"type": Orders.PROPOSE_AGREEMENT, "nation": nid, "to": [other],
 				"kind": "trade", "terms": {"request": "purchase", "resource": res, "amount": amount}}
-			if MarketSystem.validate_request_public(state, net, rules, request, route_cache) == "":
+			var why := MarketSystem.validate_request_public(state, net, rules, request, route_cache)
+			if why == "":
 				out.append(request)
 				trade_orders += 1
+				placed = true
 				break
+			if why == "aucun itinéraire commercial disponible":
+				no_route = true
+		if not placed and no_route and unrouted == "":
+			unrouted = res
+	# MATURITY 06 lot 6 (décision du directeur) : chaque besoin réel resté sans commande faute
+	# d'itinéraire peut conduire l'IA à demander un accord de passage (réciproque) à un VOISIN
+	# terrestre qui produit la ressource — même si d'autres besoins ont été commandés ce mois.
+	# Le voisin répond selon ses règles habituelles ; un refus n'est pas réitéré avant
+	# `retry_turns`. Au plus une demande par mois (le premier besoin concerné).
+	var tr_cfg: Dictionary = cfg.get("transit_requests", {})
+	if unrouted != "" and bool(tr_cfg.get("enabled", false)):
+		var transit := _transit_request(state, net, rules, nid, unrouted, scored,
+			int(tr_cfg.get("retry_turns", 12)))
+		if not transit.is_empty():
+			out.append(transit)
 	return out
+
+
+## Voisins terrestres de `nid` (liaisons ferroviaires, routières ou fluviales entre leurs régions).
+static func _land_neighbours(state: GameState, net: TransportNetwork, nid: String) -> Dictionary:
+	var out := {}
+	for lid: String in net.links:
+		var l: Dictionary = net.links[lid]
+		if not (str(l["mode"]) in ["rail", "road", "river"]):
+			continue
+		var ca := state.controller(str(l["a"]))
+		var cb := state.controller(str(l["b"]))
+		if ca == nid and cb != nid:
+			out[cb] = true
+		elif cb == nid and ca != nid:
+			out[ca] = true
+	return out
+
+
+static func _transit_request(state: GameState, net: TransportNetwork, rules: Dictionary, nid: String,
+		res: String, scored: Array, retry: int) -> Dictionary:
+	var producers := _producers(state, res)
+	var neighbours := _land_neighbours(state, net, nid)
+	for cand_entry: Array in scored:
+		var other := str(cand_entry[0])
+		if other == nid or not neighbours.has(other) or not producers.has(other) or state.at_war(nid, other):
+			continue
+		if AllianceSystem.has_transit(state, nid, other) or AllianceSystem.has_transit(state, other, nid):
+			continue
+		var blocked := false
+		for p: Dictionary in state.proposals:
+			if str(p.get("kind", "")) != "transit" or not (p.get("to", []) as Array).has(other) or str(p["from"]) != nid:
+				continue
+			var st := str(p.get("status", ""))
+			if st == "pending" or (st == "rejected" and state.turn - int(p.get("turn", 0)) <= retry):
+				blocked = true
+				break
+		if blocked:
+			continue
+		var proposal := {"from": nid, "to": [other], "kind": "transit"}
+		if not AllianceSystem.can_create(state, proposal, rules):
+			continue
+		return Orders.propose_agreement(nid, [other], "transit")
+	return {}
 
 
 ## Réserve stratégique : intrants industriels réels + ravitaillement de l'armée, sur

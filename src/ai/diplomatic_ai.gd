@@ -145,7 +145,11 @@ static func decide(view: Dictionary, world: WorldMap, rules: Dictionary) -> Arra
 				var have := float((view.get("own_stocks", {}) as Dictionary).get(str(terms.get("resource", "")), 0.0))
 				var res_key := str(terms.get("resource", ""))
 				var amount := float(terms.get("amount", 0.0))
-				accept = float(promised.get(res_key, 0.0)) + amount <= have * share + 0.000001
+				# MATURITY 06 lot 6 : il ne vend que l'excédent au-delà de sa propre réserve
+				# (industrie + armée) ; avant, la Belgique vendait le charbon de son armée (mesuré).
+				var reserve := float((view.get("own_reserves", {}) as Dictionary).get(res_key, 0.0))
+				var sellable := maxf(0.0, minf(have * share, have - reserve))
+				accept = float(promised.get(res_key, 0.0)) + amount <= sellable + 0.000001
 				no_stock = not accept
 				if accept:
 					promised[res_key] = float(promised.get(res_key, 0.0)) + amount

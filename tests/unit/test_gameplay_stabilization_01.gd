@@ -173,12 +173,14 @@ func test_universal_pact_winner_is_proposer_regardless_of_order() -> void:
 func test_universal_pact_requires_all_acceptances() -> void:
 	var s := _session()
 	var up := PeaceSystem.propose_universal(s.state, "france", s.rules)
-	var participants: Array = up["participants"]
-	for i in participants.size() - 1:
+	# MATURITY 06 lot 6 : majorité qualifiée avec grandes puissances requises ; le refus final
+	# est donc celui d'une grande puissance (Empire russe), qui suffit toujours à bloquer.
+	var participants: Array = (up["participants"] as Array).filter(func(n: String) -> bool: return n != "russian_empire")
+	for i in participants.size():
 		PeaceSystem.respond_universal(s.state, str(up["proposal"]), str(participants[i]), true, "", s.rules)
 	runner.check(s.state.diplomacy["peace_treaties"].is_empty(), "pas de pacte sans dernier accord")
-	PeaceSystem.respond_universal(s.state, str(up["proposal"]), str(participants[-1]), false, "refus", s.rules)
-	runner.check(str(s.state.diplomacy["universal_pact"]["status"]) == "rejected", "pacte rejeté après refus")
+	PeaceSystem.respond_universal(s.state, str(up["proposal"]), "russian_empire", false, "refus", s.rules)
+	runner.check(str(s.state.diplomacy["universal_pact"]["status"]) == "rejected", "pacte rejeté après refus d'une grande puissance")
 	runner.check(str(VictorySystem.check_victory(s.state, s.rules["phase7"]).get("winner", "")) != "france",
 		"aucune victoire diplomatique")
 

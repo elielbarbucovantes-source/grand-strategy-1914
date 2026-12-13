@@ -441,7 +441,9 @@ func _page_diplomacy() -> void:
 	var prog := PeaceSystem.universal_progress(st)
 	var cond: Dictionary = session.rules["diplomacy"]["peace"]
 	_rich(box, "Conditions : %s ; seuil de contrôle souverain %.0f %% ; %d États participants requis." % [
-		"accord de tous les États" if bool(session.rules["phase7"]["victory"]["diplomatic"]["requires_all_participants"]) else "accord simple",
+		"accord de tous les États" if bool(session.rules["phase7"]["victory"]["diplomatic"]["requires_all_participants"]) else "majorité qualifiée de %.0f %%%s" % [
+			100.0 * float(PeaceSystem.cfg(session.rules).get("universal_signature", {}).get("min_acceptance_share", 1.0)),
+			", grandes puissances comprises" if bool(PeaceSystem.cfg(session.rules).get("universal_signature", {}).get("great_powers_required", true)) else ""],
 		100.0 * float(cond["universal_peace_requires_regions"]),
 		st.nation_order.size() - 1])
 	_rich(box, "État : %s | signés %d | refus %d | en attente %d" % [str(prog["status"]),
@@ -1096,7 +1098,6 @@ func _page_politics() -> void:
 		int(dev_cfg.get("social_reform_cooldown_months", 0))])
 	_rich(box, "\n[b]Décisions gouvernementales[/b]")
 	var costs: Dictionary = session.rules["phase7"]["politics"]["decisions"]["costs"]
-	var wait := PlayerGuide.reform_wait(session.state, me, session.rules["phase7"])
 	for kind: String in costs:
 		var eff: Array = []
 		for k: String in costs[kind]:
@@ -1104,11 +1105,13 @@ func _page_politics() -> void:
 				"social_tension": "tensions", "institution_trust": "confiance", "war_support": "soutien guerre"}.get(k, k),
 				-float(costs[kind][k]) if k == "money" else float(costs[kind][k])])
 		var label := "%s (%s)" % [PlayerGuide.decision_label(kind), ", ".join(eff)]
+		var kwait := PlayerGuide.decision_wait(session.state, me, kind, session.rules["phase7"])
 		if kind == "social_reform":
-			label += " — +%.0f capital de développement%s" % [float(dev_cfg.get("gain_per_social_reform", 0.0)),
-				"" if wait == 0 else " ; possible dans %d mois" % wait]
+			label += " — +%.0f capital de développement" % float(dev_cfg.get("gain_per_social_reform", 0.0))
+		if kwait > 0:
+			label += " — possible dans %d mois" % kwait
 		var b := _button(box, label, func() -> void: _queue(Orders.political_decision(me, kind)))
-		b.disabled = kind == "social_reform" and wait > 0
+		b.disabled = kwait > 0
 	_button(box, "Changement de gouvernement (négocié)", func() -> void:
 		_queue(Orders.change_government(me, "negotiated")))
 	_rich(box, "\n[b]Historique politique[/b]")

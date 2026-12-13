@@ -199,7 +199,7 @@ func test_universal_reproposal_guard() -> void:
 	runner.check(str(PeaceSystem.universal_progress(s.state)["status"]) == "negotiating"
 		and str(s.state.diplomacy["universal_pact"]["proposer"]) == "france", "négociation intacte")
 	for nid: String in (up["participants"] as Array):
-		PeaceSystem.respond_universal(s.state, str(up["proposal"]), nid, nid != "belgium", "test", s.rules)
+		PeaceSystem.respond_universal(s.state, str(up["proposal"]), nid, nid != "italy", "test", s.rules)
 	runner.check(str(PeaceSystem.universal_progress(s.state)["status"]) == "rejected", "rejet enregistré")
 	var cd := int(PeaceSystem.cfg(s.rules).get("universal_reproposal_cooldown_turns", 0))
 	runner.check(cd == 12, "délai de 12 tours en règle")
@@ -379,15 +379,16 @@ func test_development_capital_save_v10_and_turn_cadence() -> void:
 	runner.check(PoliticalSystem.apply_decision(s.state, "france", "political_concession", p7) == "", "autres décisions non concernées")
 	s.state.turn += 1
 	runner.check(PoliticalSystem.apply_decision(s.state, "france", "social_reform", p7) == "", "réforme acceptée après le délai")
-	runner.check(is_equal_approx(float(pol["development_capital"]), 4.0) and is_equal_approx(float(pol["stability"]), stab0 - 10.0 + 5.0),
-		"deux réformes : capital 4, stabilité -10 +5 (%.1f, %.1f)" % [float(pol["development_capital"]), float(pol["stability"])])
+	var gain := float(p7["politics"]["development_capital"]["gain_per_social_reform"])
+	runner.check(is_equal_approx(float(pol["development_capital"]), 2.0 * gain) and is_equal_approx(float(pol["stability"]), stab0 - 10.0 + 5.0),
+		"deux réformes : capital 2 × gain, stabilité -10 +5 (%.1f, %.1f)" % [float(pol["development_capital"]), float(pol["stability"])])
 	# Capital non nul : conservé à l'identique par sauvegarde v10.
 	var path := "user://test_saves/mat06_devcap.json"
 	runner.check(SaveRepository.save(path, s.state, s.world, s.rules) == "", "sauvegarde avec capital")
 	var loaded := SaveRepository.load_save(path, s.world, s.rules)
 	runner.check(not loaded.has("error"), "rechargement avec capital")
 	var st: GameState = loaded["state"]
-	runner.check(is_equal_approx(float(PoliticalSystem.summary(st, "france")["development_capital"]), 4.0), "capital conservé")
+	runner.check(is_equal_approx(float(PoliticalSystem.summary(st, "france")["development_capital"]), 2.0 * gain), "capital conservé")
 	runner.check(st.checksum() == s.state.checksum(), "empreinte identique")
 
 
@@ -436,6 +437,7 @@ func test_lot4_exporter_checks_own_stock() -> void:
 	var share := float(s.rules["economy_model"]["ai"]["exporter_max_sell_share"])
 	var stocks: Dictionary = (view["own_stocks"] as Dictionary)
 	stocks["coal"] = 10.0
+	(view["own_reserves"] as Dictionary)["coal"] = 0.0  # lot 6 : réserve neutralisée, seul le stock est testé ici
 	var rels: Dictionary = (view["relations"] as Dictionary).duplicate(true)
 	var rk := RelationsSystem.key("united_kingdom", "france")
 	var rr: Dictionary = (rels.get(rk, {}) as Dictionary).duplicate(true)
@@ -497,6 +499,7 @@ func test_lot4_exporter_cap_applies_to_total_accepted() -> void:
 	var view := IntelSystem.view_for(s.state, s.world, "united_kingdom", s.rules)
 	var share := float(s.rules["economy_model"]["ai"]["exporter_max_sell_share"])
 	(view["own_stocks"] as Dictionary)["coal"] = 10.0
+	(view["own_reserves"] as Dictionary)["coal"] = 0.0  # lot 6 : réserve neutralisée, seul le plafond est testé ici
 	var rels: Dictionary = (view["relations"] as Dictionary).duplicate(true)
 	for buyer: String in ["france", "belgium", "netherlands"]:
 		var rk := RelationsSystem.key("united_kingdom", buyer)
@@ -569,8 +572,10 @@ func test_player_guide_read_only_and_consistent() -> void:
 	var cl := PlayerGuide.checklist(s)
 	runner.check(cl.any(func(l: String) -> bool: return l.contains("maximum de %d décisions" % mx)), "plafond signalé")
 	runner.check(not cl.any(func(l: String) -> bool: return l.begins_with("Une réforme sociale est possible")), "réforme non annoncée possible")
-	for i in mx:
-		PoliticalSystem.apply_decision(s.state, "france", "political_concession", p7)
+	# Lot 6 : la concession a désormais un délai ; le plafond est atteint par deux décisions distinctes.
+	runner.check(PoliticalSystem.apply_decision(s.state, "france", "political_concession", p7) == "", "1re décision du mois")
+	runner.check(PoliticalSystem.apply_decision(s.state, "france", "cohesion_campaign", p7) == "", "2e décision du mois")
+	runner.check(mx == 2, "plafond de 2 décisions")
 	runner.check(PoliticalSystem.apply_decision(s.state, "france", "social_reform", p7) != "", "le moteur refuse bien la réforme au-delà du plafond")
 	# Trésor engagé par les décisions en file : déduit avant la réforme.
 	s.state.turn += 10
@@ -578,3 +583,176 @@ func test_player_guide_read_only_and_consistent() -> void:
 	s.state.economy["stocks"]["france"]["money"] = 30.0
 	runner.check(s.queue_order(Orders.political_decision("france", "public_spending")) == "", "dépenses publiques en file")
 	runner.check(PlayerGuide.checklist(s).any(func(l: String) -> bool: return l.contains("trésor insuffisant")), "trésor engagé déduit (30 - 25 < 20)")
+
+
+func _universal_with(s: GameSession, refusers: Array) -> Dictionary:
+	var up := PeaceSystem.propose_universal(s.state, "france", s.rules)
+	var last := {}
+	for nid: String in (up["participants"] as Array):
+		last = PeaceSystem.respond_universal(s.state, str(up["proposal"]), nid, not refusers.has(nid), "test", s.rules)
+	return last
+
+
+func test_lot6_universal_qualified_majority() -> void:
+	# Décision du directeur (lot 6) : 80 % des autres États, dont toutes les grandes puissances.
+	var sig: Dictionary = PeaceSystem.cfg(_session().rules)["universal_signature"]
+	runner.check(is_equal_approx(float(sig["min_acceptance_share"]), 0.8) and bool(sig["great_powers_required"]), "règle lue (80 %, grandes puissances)")
+	# 4 petits États refusent sur 21 : 17 / 21 = 81 % → signé, par les seuls acceptants.
+	var s := _session()
+	s.state.wars.append({"id": "wx", "a": "france", "b": "montenegro", "since_turn": 0})
+	s.state.wars.append({"id": "wy", "a": "france", "b": "belgium", "since_turn": 0})
+	var small := ["montenegro", "serbia", "switzerland", "portugal"]
+	var r := _universal_with(s, small)
+	runner.check(bool(r.get("signed", false)), "17/21 avec grandes puissances : signé (%s)" % str(r))
+	var t: Dictionary = (s.state.diplomacy["peace_treaties"] as Array)[-1]
+	for n: String in small:
+		runner.check(not (t["members"] as Array).has(n), "%s non signataire" % n)
+	runner.check(s.state.at_war("france", "montenegro"), "guerre avec un non-signataire maintenue")
+	runner.check(not s.state.at_war("france", "belgium"), "guerre entre signataires close")
+	runner.check(str(VictorySystem.check_victory(s.state, s.rules["phase7"]).get("winner", "")) == "france", "victoire diplomatique du proposant")
+	# 5 refus : 16 / 21 = 76 % → rejeté.
+	var s2 := _session()
+	var r2 := _universal_with(s2, small + ["sweden"])
+	runner.check(not bool(r2.get("signed", true)) and str(r2.get("reason", "")).contains("majorité"), "16/21 : rejeté (%s)" % str(r2.get("reason", "")))
+	# Une seule grande puissance contre : rejeté même à 20 / 21.
+	var s3 := _session()
+	var r3 := _universal_with(s3, ["ottoman_empire"])
+	runner.check(not bool(r3.get("signed", true)) and str(r3.get("reason", "")).contains("grande"), "grande puissance contre : rejeté (%s)" % str(r3.get("reason", "")))
+
+
+func test_lot6_concession_cooldown_and_trust_crisis() -> void:
+	var s := _session()
+	var p7: Dictionary = s.rules["phase7"]
+	var cd := int(p7["politics"]["decisions"]["cooldown_months"]["political_concession"])
+	runner.check(cd == 6, "délai de concession lu dans la règle (%d)" % cd)
+	runner.check(PoliticalSystem.apply_decision(s.state, "france", "political_concession", p7) == "", "1re concession")
+	s.state.turn += 1
+	runner.check(PoliticalSystem.apply_decision(s.state, "france", "political_concession", p7).contains("délai"), "concession refusée pendant le délai")
+	runner.check(PlayerGuide.decision_wait(s.state, "france", "political_concession", p7) == cd - 1, "attente affichée cohérente")
+	s.state.turn += cd - 1
+	runner.check(PoliticalSystem.apply_decision(s.state, "france", "political_concession", p7) == "", "concession acceptée après le délai")
+	# Confiance effondrée → crise ; elle ne se résout pas tant que la confiance reste basse.
+	var pol := PoliticalSystem.ensure(s.state, "france", p7)
+	var thr := float(p7["politics"]["crisis"]["trust_threshold"])
+	pol["stability"] = 90.0; pol["social_tension"] = 10.0; pol["popularity"] = 60.0
+	pol["institution_trust"] = thr - 5.0
+	PoliticalSystem.monthly(s.state, "france", p7)
+	runner.check(str(pol["active_crisis"]) != "", "crise de défiance déclenchée")
+	var cr: Dictionary = (s.state.politics["crises"] as Array)[-1]
+	runner.check(str(cr["reason"]).contains("défiance"), "motif : défiance")
+	PoliticalSystem.monthly(s.state, "france", p7)
+	runner.check(str(pol["active_crisis"]) != "", "crise maintenue tant que la confiance est basse")
+	pol["institution_trust"] = thr + 10.0
+	PoliticalSystem.monthly(s.state, "france", p7)
+	runner.check(str(pol["active_crisis"]) == "", "crise résolue quand la confiance remonte")
+
+
+func test_lot6_ai_requests_transit_from_neighbour_producer() -> void:
+	var s := _session()
+	var st := s.state
+	var res := "coal"
+	var neighbours := EconomicAI._land_neighbours(st, s.transport_network, "switzerland")
+	var producers := EconomicAI._producers(st, res)
+	var expected: Array = []
+	for n: String in neighbours:
+		if producers.has(n):
+			expected.append(n)
+	runner.check(not expected.is_empty(), "la Suisse a un voisin producteur de charbon (%s)" % str(expected))
+	var scored: Array = []
+	for n: String in st.nation_order:
+		scored.append([n, 0.0])
+	var o := EconomicAI._transit_request(st, s.transport_network, s.rules, "switzerland", res, scored, 12)
+	runner.check(not o.is_empty() and str(o["kind"]) == "transit" and expected.has(str(o["to"][0])), "demande de passage à un voisin producteur (%s)" % str(o))
+	# La demande passe par la diplomatie ordinaire ; un refus bloque une nouvelle demande au même voisin.
+	DiplomacySystem.resolve(st, [o], s.rules)
+	var p: Dictionary = st.proposals[-1]
+	runner.check(str(p["kind"]) == "transit" and str(p["status"]) == "pending", "proposition diplomatique ordinaire")
+	var o_pending := EconomicAI._transit_request(st, s.transport_network, s.rules, "switzerland", res, scored, 12)
+	runner.check(o_pending.is_empty() or str(o_pending["to"][0]) != str(o["to"][0]), "pas de doublon pendant l'attente")
+	DiplomacySystem.resolve(st, [Orders.respond_agreement(str(o["to"][0]), str(p["id"]), false)], s.rules)
+	st.turn += 5
+	var o2 := EconomicAI._transit_request(st, s.transport_network, s.rules, "switzerland", res, scored, 12)
+	runner.check(o2.is_empty() or str(o2["to"][0]) != str(o["to"][0]), "refus récent respecté")
+	# Une nation sans besoin (aucun déficit) ne demande rien : la demande naît d'un besoin réel.
+	var decided := EconomicAI.decide(st, s.transport_network, s.rules, "switzerland")
+	runner.check(decided.all(func(x: Dictionary) -> bool: return str(x.get("kind", "")) != "transit" or not (x["to"] as Array).has(str(o["to"][0]))), "décision complète : refus respecté")
+
+
+func test_lot6_exporter_keeps_own_reserve() -> void:
+	# Un exportateur ne vend que l'excédent au-delà de sa propre réserve (industrie + armée).
+	var s := _session()
+	var view := IntelSystem.view_for(s.state, s.world, "united_kingdom", s.rules)
+	var model: Dictionary = s.rules["economy_model"]
+	var alloc: Dictionary = s.state.nations["united_kingdom"].get("industry_allocation", {})
+	runner.check(is_equal_approx(float(view["own_reserves"]["coal"]), EconomicAI._reserve(s.state, "united_kingdom", "coal", model, alloc, alloc)),
+		"réserve de la vue = réserve de ses propres achats")
+	(view["own_stocks"] as Dictionary)["coal"] = 10.0
+	(view["own_reserves"] as Dictionary)["coal"] = 8.0  # vendable : min(10 × 0,5 ; 10 − 8) = 2
+	var rels: Dictionary = (view["relations"] as Dictionary).duplicate(true)
+	var rk := RelationsSystem.key("united_kingdom", "france")
+	var rr: Dictionary = (rels.get(rk, {}) as Dictionary).duplicate(true)
+	rr["trust"] = 95.0; rr["cooperation"] = 90.0; rr["hostility"] = 0.0
+	rels[rk] = rr
+	view["relations"] = rels
+	view["pending_proposals"] = [
+		{"id": "p_r1", "from": "france", "to": ["united_kingdom"], "kind": "trade", "status": "pending", "counters": [],
+			"terms": {"request": "purchase", "resource": "coal", "amount": 3.0}},
+		{"id": "p_r2", "from": "france", "to": ["united_kingdom"], "kind": "trade", "status": "pending", "counters": [],
+			"terms": {"request": "purchase", "resource": "coal", "amount": 2.0}}]
+	var answers := {}
+	for o: Dictionary in DiplomaticAI.decide(view, s.world, s.rules):
+		if str(o.get("type", "")) == Orders.RESPOND_AGREEMENT:
+			answers[str(o["proposal"])] = o
+	runner.check(answers.has("p_r1") and not bool(answers["p_r1"]["accept"]), "au-delà de l'excédent : refusé")
+	runner.check(answers.has("p_r2") and bool(answers["p_r2"]["accept"]), "dans l'excédent : accepté")
+
+
+func test_lot6_transit_requested_per_need_even_when_another_need_is_ordered() -> void:
+	# Décision complète : un besoin accessible (commandé) et un besoin sans itinéraire (passage demandé).
+	# Cas construit à partir des données : un petit État B, un voisin P avec qui un passage est établi,
+	# une ressource que P produit et une autre que P ne produit pas mais qu'un autre voisin produit.
+	var s := _session()
+	var st := s.state
+	var resources: Array = s.rules["economy_model"]["resources"]
+	var buyer := ""
+	var partner := ""
+	var routed := ""
+	var unrouted := ""
+	for b: String in ["switzerland", "luxembourg", "serbia", "netherlands", "denmark", "montenegro"]:
+		var neighbours := EconomicAI._land_neighbours(st, s.transport_network, b)
+		for pn: String in neighbours:
+			var r1 := ""
+			var r2 := ""
+			for res: String in resources:
+				var prod := EconomicAI._producers(st, res)
+				if r1 == "" and prod.has(pn):
+					r1 = res
+				elif r2 == "" and not prod.has(pn) and neighbours.keys().any(func(n: String) -> bool: return n != pn and prod.has(n)):
+					r2 = res
+			if r1 != "" and r2 != "":
+				buyer = b; partner = pn; routed = r1; unrouted = r2
+				break
+		if buyer != "":
+			break
+	runner.check(buyer != "", "cas de test trouvé (%s, passage avec %s, %s accessible, %s sans itinéraire)" % [buyer, partner, routed, unrouted])
+	if buyer == "":
+		return
+	DiplomacySystem.resolve(st, [Orders.propose_agreement(buyer, [partner], "transit", {})], s.rules)
+	var p: Dictionary = st.proposals[-1]
+	DiplomacySystem.resolve(st, [Orders.respond_agreement(partner, str(p["id"]), true)], s.rules)
+	runner.check(AllianceSystem.has_transit(st, partner, buyer), "passage établi")
+	var stocks: Dictionary = st.economy["stocks"][buyer]
+	for res: String in resources:
+		stocks[res] = 0.0 if (res == routed or res == unrouted) else 1000.0
+	stocks["money"] = 1000.0
+	var neighbours2 := EconomicAI._land_neighbours(st, s.transport_network, buyer)
+	var orders := EconomicAI.decide(st, s.transport_network, s.rules, buyer)
+	var bought := orders.filter(func(o: Dictionary) -> bool:
+		return str(o.get("kind", "")) == "trade" and str((o.get("terms", {}) as Dictionary).get("resource", "")) == routed)
+	var transits := orders.filter(func(o: Dictionary) -> bool: return str(o.get("kind", "")) == "transit")
+	runner.check(not bought.is_empty(), "besoin accessible commandé (%s)" % routed)
+	runner.check(transits.size() == 1, "une demande de passage pour le besoin sans itinéraire (%s)" % str(transits))
+	if transits.size() == 1:
+		var to := str((transits[0]["to"] as Array)[0])
+		runner.check(neighbours2.has(to) and EconomicAI._producers(st, unrouted).has(to) and to != partner,
+			"adressée à un autre voisin producteur de %s (%s)" % [unrouted, to])
