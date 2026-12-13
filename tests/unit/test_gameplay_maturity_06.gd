@@ -389,3 +389,140 @@ func test_development_capital_save_v10_and_turn_cadence() -> void:
 	var st: GameState = loaded["state"]
 	runner.check(is_equal_approx(float(PoliticalSystem.summary(st, "france")["development_capital"]), 4.0), "capital conservé")
 	runner.check(st.checksum() == s.state.checksum(), "empreinte identique")
+
+
+func test_lot4_renewable_grain_and_slow_mineral_depletion() -> void:
+	var s := _session()
+	var eco: Dictionary = s.rules["economy_model"]
+	var cfg: Dictionary = eco["resources_model"]
+	runner.check((cfg["renewable"] as Array).has("grain") and (cfg["renewable"] as Array).has("wood"), "grain et bois renouvelables (règle)")
+	var grain0 := 0.0
+	var coal0 := 0.0
+	for r: Dictionary in s.state.economy["regions"].values():
+		grain0 += float((r.get("deposits", {}) as Dictionary).get("grain", 0.0))
+		coal0 += float((r.get("deposits", {}) as Dictionary).get("coal", 0.0))
+	ResourceSystem.monthly(s.state, eco)
+	var grain1 := 0.0
+	var coal1 := 0.0
+	for r: Dictionary in s.state.economy["regions"].values():
+		grain1 += float((r.get("deposits", {}) as Dictionary).get("grain", 0.0))
+		coal1 += float((r.get("deposits", {}) as Dictionary).get("coal", 0.0))
+	runner.check(is_equal_approx(grain0, grain1), "gisements de grain non épuisés (%.2f → %.2f)" % [grain0, grain1])
+	runner.check(coal1 < coal0 and coal0 - coal1 < coal0 * 0.02 * float(cfg["depletion_share"]) + 0.0001,
+		"charbon épuisé lentement (%.2f → %.2f)" % [coal0, coal1])
+
+
+func test_lot4_reserve_uses_internal_categories_and_army() -> void:
+	var s := _session()
+	var eco: Dictionary = s.rules["economy_model"]
+	var alloc: Dictionary = s.state.nations["german_empire"].get("industry_allocation", {})
+	var coal := EconomicAI._reserve(s.state, "german_empire", "coal", eco, alloc, alloc)
+	var floor_v := float(eco["ai"]["reserve_floor"])
+	runner.check(coal > floor_v + 0.01, "réserve de charbon > plancher : intrants industriels trouvés (%.3f)" % coal)
+	var oil := EconomicAI._reserve(s.state, "german_empire", "oil", eco, alloc, alloc)
+	runner.check(is_equal_approx(oil, floor_v), "ressource sans usage : plancher seul (%.3f)" % oil)
+
+
+func test_lot4_treaty_bonus_reads_type() -> void:
+	var s := _session()
+	s.state.treaties.append({"id": "t_lot4", "type": "trade", "members": ["france", "spain"], "status": "active"})
+	var bonus := EconomicAI._treaty_bonus(s.state, "france")
+	runner.check(is_equal_approx(float(bonus.get("spain", 0.0)), 20.0), "bonus de traité appliqué via `type` (%s)" % str(bonus.get("spain", 0.0)))
+
+
+func test_lot4_exporter_checks_own_stock() -> void:
+	var s := _session()
+	var view := IntelSystem.view_for(s.state, s.world, "united_kingdom", s.rules)
+	var share := float(s.rules["economy_model"]["ai"]["exporter_max_sell_share"])
+	var stocks: Dictionary = (view["own_stocks"] as Dictionary)
+	stocks["coal"] = 10.0
+	var rels: Dictionary = (view["relations"] as Dictionary).duplicate(true)
+	var rk := RelationsSystem.key("united_kingdom", "france")
+	var rr: Dictionary = (rels.get(rk, {}) as Dictionary).duplicate(true)
+	rr["trust"] = 95.0
+	rr["cooperation"] = 90.0
+	rr["hostility"] = 0.0
+	rels[rk] = rr
+	view["relations"] = rels
+	var ok_amount := 10.0 * share
+	var big := 10.0 * share + 1.0
+	view["pending_proposals"] = [
+		{"id": "p_a", "from": "france", "to": ["united_kingdom"], "kind": "trade", "status": "pending", "counters": [],
+			"terms": {"request": "purchase", "resource": "coal", "amount": ok_amount}},
+		{"id": "p_b", "from": "france", "to": ["united_kingdom"], "kind": "trade", "status": "pending", "counters": [],
+			"terms": {"request": "purchase", "resource": "coal", "amount": big}}]
+	var answers := {}
+	for o: Dictionary in DiplomaticAI.decide(view, s.world, s.rules):
+		if str(o.get("type", "")) == Orders.RESPOND_AGREEMENT:
+			answers[str(o["proposal"])] = o
+	runner.check(answers.has("p_b") and not bool(answers["p_b"]["accept"]), "demande au-delà du stock vendable refusée")
+	runner.check(answers.has("p_b") and (answers["p_b"].get("counter_terms", {}) as Dictionary).is_empty(), "pas de contre-proposition pour un stock insuffisant")
+	runner.check(answers.has("p_a") and (bool(answers["p_a"]["accept"]) or float(stocks["coal"]) * share >= ok_amount), "demande dans le stock vendable : non bloquée par le stock")
+
+
+func test_lot4_supply_ratio_compares_resources() -> void:
+	var s := _session()
+	var eco: Dictionary = s.rules["economy_model"]
+	var st: Dictionary = s.state.economy["stocks"]["france"]
+	st["grain"] = 1000.0
+	st["coal"] = 1000.0
+	MilitaryEconomySystem.monthly_supply(s.state, eco)
+	var ratio := -1.0
+	for f: Dictionary in s.state.formations.values():
+		if str(f["nation"]) == "france" and f["echelon"] == "unit":
+			ratio = float(f.get("supply_ratio", -1.0))
+			break
+	runner.check(is_equal_approx(ratio, 1.0), "stocks suffisants : ravitaillement 1,0 (%.3f)" % ratio)
+	st["grain"] = 0.0
+	st["coal"] = 0.0
+	MilitaryEconomySystem.monthly_supply(s.state, eco)
+	for f: Dictionary in s.state.formations.values():
+		if str(f["nation"]) == "france" and f["echelon"] == "unit":
+			ratio = float(f.get("supply_ratio", -1.0))
+			break
+	runner.check(is_equal_approx(ratio, 0.0), "stocks vides : ravitaillement 0 (%.3f)" % ratio)
+
+
+func test_lot4_trade_executes_in_campaign() -> void:
+	var s := _session("montenegro", 7)
+	for i in 24:
+		s.end_turn()
+	var shipped := (s.state.economy["trade"] as Array).size()
+	runner.check(shipped > 0, "commerce réel : %d expéditions en 24 tours" % shipped)
+
+
+func test_lot4_exporter_cap_applies_to_total_accepted() -> void:
+	# Plusieurs demandes chacune admissibles, mais dont le cumul dépasse 50 % du stock.
+	var s := _session()
+	var view := IntelSystem.view_for(s.state, s.world, "united_kingdom", s.rules)
+	var share := float(s.rules["economy_model"]["ai"]["exporter_max_sell_share"])
+	(view["own_stocks"] as Dictionary)["coal"] = 10.0
+	var rels: Dictionary = (view["relations"] as Dictionary).duplicate(true)
+	for buyer: String in ["france", "belgium", "netherlands"]:
+		var rk := RelationsSystem.key("united_kingdom", buyer)
+		var rr: Dictionary = (rels.get(rk, {}) as Dictionary).duplicate(true)
+		rr["trust"] = 95.0
+		rr["cooperation"] = 90.0
+		rr["hostility"] = 0.0
+		rels[rk] = rr
+	view["relations"] = rels
+	var each := 10.0 * share * 0.4  # 2,0 chacune : 3 × 2,0 = 6,0 > plafond 5,0
+	var props: Array = []
+	var i := 0
+	for buyer: String in ["france", "belgium", "netherlands"]:
+		props.append({"id": "p_c%d" % i, "from": buyer, "to": ["united_kingdom"], "kind": "trade", "status": "pending",
+			"counters": [], "terms": {"request": "purchase", "resource": "coal", "amount": each}})
+		i += 1
+	view["pending_proposals"] = props
+	var accepted := 0.0
+	var refused_no_counter := 0
+	for o: Dictionary in DiplomaticAI.decide(view, s.world, s.rules):
+		if str(o.get("type", "")) != Orders.RESPOND_AGREEMENT or not str(o["proposal"]).begins_with("p_c"):
+			continue
+		if bool(o["accept"]):
+			accepted += each
+		elif (o.get("counter_terms", {}) as Dictionary).is_empty():
+			refused_no_counter += 1
+	runner.check(accepted > 0.0, "au moins une demande admissible acceptée (%.1f)" % accepted)
+	runner.check(accepted <= 10.0 * share + 0.000001, "total accepté borné au plafond (%.1f ≤ %.1f)" % [accepted, 10.0 * share])
+	runner.check(refused_no_counter >= 1, "la demande qui dépasse le plafond est refusée sans contre-proposition")

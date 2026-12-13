@@ -23,6 +23,9 @@
     "infrastructure_effect": 0.35,
     "minimum_infrastructure": 0.1,
     "deposit_years": 30,
+    "renewable": ["grain", "wood"],
+    "depletion_share": 0.15,
+    "_statut_lot4": "MATURITY 06 lot 4 (PROPOSE) : grain et bois renouvelables ; minerais epuises a 15 % du volume extrait (reserve ~30 ans au rythme maximal).",
     "investment": {"money_per_rate_point": 8.0, "max_rate_per_deposit": 1.0,
       "max_investments_per_nation_per_turn": 2, "min_deposit_for_investment": 1.0}
   },
@@ -35,7 +38,8 @@
     "maintenance_share": 0.05
   },
   "military_supply": {
-    "needs_per_soldier": {"grain": 0.0012, "coal": 0.0004},
+    "needs_per_soldier": {"grain": 3.4e-7, "coal": 1.1e-7},
+    "_statut_lot4": "MATURITY 06 lot 4 (PROPOSE) : besoins ramenes a l'echelle de la production (avant 0,0012 / 0,0004 : ~1000 fois l'extraction mondiale, stocks a zero partout).",
     "well_supplied_threshold": 0.9,
     "strained_threshold": 0.6,
     "strained_morale_modifier": -2.0,
@@ -43,6 +47,8 @@
     "shortage_soldier_loss_cap": 0.002
   },
   "replacement": {
+    "enabled": false,
+    "_statut_lot4": "MATURITY 06 lot 4 : desactive explicitement. Ce remplacement (Phase V) n'a jamais agi (stocks toujours nuls) ; reactive par le recalibrage, il contourne le registre de mobilisation MIL-01 (invariants de conservation violes, mesure). Comportement anterieur conserve ; a integrer a la mobilisation MIL-01 sur decision du directeur.",
     "monthly_fraction_of_reserves": 0.04,
     "min_workforce_pool": 5000,
     "materials_per_soldier": {"iron": 0.01, "coal": 0.005},
@@ -62,6 +68,12 @@
   "ai": {
     "max_allocation_changes_per_month": 1,
     "max_trade_orders_per_month": 2,
+    "reserve_months": 3,
+    "reserve_floor": 0.5,
+    "trade_min_order": 0.2,
+    "trade_max_order": 8.0,
+    "refusal_memory_turns": 6,
+    "exporter_max_sell_share": 0.5,
     "personalities": {
       "industrial": {"military": 0.35, "heavy": 0.3, "agriculture": 0.15, "stocks": 0.1, "trade": 0.1},
       "stability": {"military": 0.15, "heavy": 0.15, "agriculture": 0.4, "stocks": 0.2, "trade": 0.1},

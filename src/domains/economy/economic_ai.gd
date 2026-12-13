@@ -95,7 +95,7 @@ static func decide(state: GameState, net: TransportNetwork, rules: Dictionary, n
 	for res: String in resources:
 		var reserve := _reserve(state, nid, res, model, target, current)
 		var deficit := reserve - float(stocks.get(res, 0.0))
-		if deficit > 1.0 and trade_weight > 0.0:
+		if deficit > float(cfg.get("trade_min_order", 0.2)) and trade_weight > 0.0:
 			needs.append([res, deficit])
 	needs.sort_custom(func(a: Array, b: Array) -> bool: return float(a[1]) > float(b[1]))
 	# MATURITY 06 (perf) : le score d'un partenaire ne dépend pas de la ressource ; il est
@@ -108,9 +108,14 @@ static func decide(state: GameState, net: TransportNetwork, rules: Dictionary, n
 		if trade_orders >= max_trade:
 			break
 		var res := str(entry[0])
-		var amount := minf(float(entry[1]) * trade_weight, 8.0)
-		if amount < 1.0:
-			continue
+		# Le besoin retenu (déficit > commande minimale) est commandé au moins à hauteur de
+		# la commande minimale : un petit État a des besoins réels inférieurs à ce seuil.
+		var amount := clampf(float(entry[1]) * trade_weight, float(cfg.get("trade_min_order", 0.2)),
+			float(cfg.get("trade_max_order", 8.0)))
+		# MATURITY 06 lot 4 : on ne sollicite qu'un producteur connu de la ressource, et pas
+		# un partenaire qui vient de refuser cette même ressource (rotation des fournisseurs).
+		var producers := _producers(state, res)
+		var refused := _recent_refusals(state, nid, res, int(cfg.get("refusal_memory_turns", 6)))
 		if not scored_ready:
 			scored_ready = true
 			var treaty_bonus := _treaty_bonus(state, nid)
@@ -122,7 +127,7 @@ static func decide(state: GameState, net: TransportNetwork, rules: Dictionary, n
 				return float(a[1]) > float(b[1]))
 		for cand_entry: Array in scored:
 			var other := str(cand_entry[0])
-			if other == nid or state.at_war(nid, other):
+			if other == nid or state.at_war(nid, other) or not producers.has(other) or refused.has(other):
 				continue
 			# MATURITY 05 : l'IA ne lit PAS le stock privé d'autrui et ne pré-valide pas
 			# une demande d'achat. Elle exprime un besoin ; l'exportateur décide ensuite
@@ -136,20 +141,65 @@ static func decide(state: GameState, net: TransportNetwork, rules: Dictionary, n
 	return out
 
 
-## Réserve stratégique : intrants industriels réels + stock de sécurité. Crée une demande
-## récurrente et mesurable, sans inventer de production.
+## Réserve stratégique : intrants industriels réels + ravitaillement de l'armée, sur
+## `reserve_months` mois, plus un plancher. Crée une demande mesurable, sans inventer de production.
+## MATURITY 06 lot 4 : les catégories d'allocation (noms français) sont traduites vers les
+## catégories internes de `industry_model.inputs`, comme le fait IndustrySystem. Avant, la
+## recherche échouait toujours et la réserve valait 5 pour toutes les ressources.
+const CATEGORY_MAP := {"industrie_militaire_terrestre": "military", "munitions_et_equipements": "military",
+	"industrie_aeronautique": "manufacturing", "industrie_civile": "manufacturing",
+	"industrie_navale": "heavy"}
+
+
 static func _reserve(state: GameState, nid: String, res: String, model: Dictionary,
 		allocation: Dictionary, current: Dictionary) -> float:
 	var inputs: Dictionary = model.get("industry_model", {}).get("inputs", {})
+	var ai_cfg: Dictionary = model.get("ai", {})
 	var capacity := IndustrySystem.capacity(state, nid)
+	var source: Dictionary = allocation if not allocation.is_empty() else current
 	var total := 0.0
-	for cat: String in inputs:
-		total += float(allocation.get(cat, current.get(cat, 0.0)))
+	for cat: String in source:
+		total += float(source[cat])
 	var need := 0.0
-	for cat: String in inputs:
-		var share := float(allocation.get(cat, current.get(cat, 0.0))) / maxf(1.0, total)
-		need += float((inputs[cat] as Dictionary).get(res, 0.0)) * share * capacity
-	return need * 3.0 + 5.0
+	for cat: String in source:
+		var internal := str(CATEGORY_MAP.get(cat, cat))
+		var share := float(source[cat]) / maxf(1.0, total)
+		need += float((inputs.get(internal, {}) as Dictionary).get(res, 0.0)) * share * capacity
+	var per_soldier := float((model.get("military_supply", {}).get("needs_per_soldier", {}) as Dictionary).get(res, 0.0))
+	if per_soldier > 0.0:
+		var soldiers := 0.0
+		for fid: String in state.formations:
+			var f: Dictionary = state.formations[fid]
+			if str(f["nation"]) == nid and f["echelon"] == "unit":
+				soldiers += maxf(0.0, float(f.get("soldiers", 0)))
+		need += per_soldier * soldiers
+	return need * float(ai_cfg.get("reserve_months", 3)) + float(ai_cfg.get("reserve_floor", 0.5))
+
+
+## Producteur connu : l'État possède un gisement de la ressource (géographie publique, visible
+## sur la carte) ; aucune lecture du stock privé d'autrui.
+static func _producers(state: GameState, res: String) -> Dictionary:
+	var out := {}
+	for rid: String in state.economy["regions"]:
+		var r: Dictionary = state.economy["regions"][rid]
+		if float((r.get("deposits", {}) as Dictionary).get(res, 0.0)) > 0.0:
+			out[str(r["nation"])] = true
+	return out
+
+
+## Refus récents essuyés par `nid` pour cette ressource (ses propres propositions).
+static func _recent_refusals(state: GameState, nid: String, res: String, memory: int) -> Dictionary:
+	var out := {}
+	for p: Dictionary in state.proposals:
+		if str(p["from"]) != nid or str(p.get("kind", "")) != "trade" or str(p.get("status", "")) != "rejected":
+			continue
+		if state.turn - int(p.get("turn", 0)) > memory:
+			continue
+		var terms: Dictionary = p.get("terms", {})
+		if str(terms.get("request", "")) == "purchase" and str(terms.get("resource", "")) == res:
+			for t: Variant in p["to"]:
+				out[str(t)] = true
+	return out
 
 
 ## Préférence de partenaire : confiance, coopération et accords commerciaux existants.
@@ -169,7 +219,9 @@ static func _treaty_bonus(state: GameState, nid: String) -> Dictionary:
 	for t: Dictionary in state.treaties:
 		if str(t.get("status", "")) != "active":
 			continue
-		if not (str(t.get("kind", "")) in ["trade", "transit", "alliance"]):
+		# MATURITY 06 lot 4 : les traités portent leur nature dans `type` (lire `kind` seul
+		# ne trouvait jamais rien : le bonus de +20 n'était jamais appliqué).
+		if not (str(t.get("type", t.get("kind", ""))) in ["trade", "transit", "alliance"]):
 			continue
 		var members: Array = t["members"]
 		if not members.has(nid):

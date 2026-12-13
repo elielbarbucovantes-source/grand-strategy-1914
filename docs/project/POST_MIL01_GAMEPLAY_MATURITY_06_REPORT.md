@@ -376,3 +376,63 @@ Le « joueur qui vise » est un proxy : il reprend l'économie, la politique et 
 - tests M06 : 20/20 (nouveaux tests du capital, de la cadence et des sauvegardes v10) ;
 - suite complète, exécutée sur vega puis sur cassiopée : 348 réussis, 0 échec, UI validée, UI bataille validée, UI R03 0 échec, EXIT=0 (le message « Parse JSON failed » existait déjà au lot 2) ;
 - chef de projet : « À CORRIGER » à la première revue (rythme, sauvegardes, résultats réels), puis VALIDÉ après le délai de 10 mois et les mesures ci-dessus.
+
+### 12.6 Lot 4 — économie recalibrée et commerce réel
+
+**Décision du directeur** : recalibrer l'économie et réparer le commerce (choix « Recalibrer + commerce »).
+
+**Diagnostic mesuré (graine 7, 60 tours, avant correction)** :
+- Charbon, fer et grain sont à 0 dans les 22 États en permanence : 340 demandes d'achat, 340 échecs (« stock insuffisant chez l'exportateur »), aucune expédition.
+- Le ravitaillement des armées demandait 0,0012 grain et 0,0004 charbon par soldat et par mois, soit environ 1 000 fois l'extraction mondiale (Allemagne : 3 600 grain demandés, 0,5 extrait).
+- Le ratio de ravitaillement divisait des ressources par un nombre de soldats : il valait 0 pour toutes les armées. Toutes subissaient donc le malus de pénurie (−5 de moral), uniformément.
+- Les gisements perdaient 2 % par mois, grain compris : le charbon mondial passait de 560 à 170 en 60 mois, et la sécurité alimentaire (calculée sur le grain) baissait partout.
+- La réserve stratégique de l'IA cherchait les intrants sous les noms d'allocation français : elle valait toujours 5.
+- Le bonus de +20 accordé aux partenaires liés par un traité lisait `kind` au lieu de `type` : il ne s'appliquait jamais.
+- L'exportateur acceptait toute demande sans consulter son stock, et l'acheteur redemandait sans cesse au même partenaire.
+
+**Corrections** (paramètres marqués PROPOSÉ dans `economy_rules.json`) :
+- **Ressources :** grain et bois sont renouvelables. Les minerais s'épuisent à raison de 15 % du volume extrait.
+- **Ravitaillement :** les besoins par soldat sont ramenés à l'échelle de la production (grain 3,4e-7, charbon 1,1e-7). Le ratio compare désormais ressources reçues et ressources demandées.
+- **IA économique :**
+  - la réserve traduit les catégories et inclut le ravitaillement de l'armée ;
+  - l'IA ne sollicite qu'un producteur connu (gisement visible sur la carte), jamais un partenaire qui vient de refuser la même ressource ;
+  - les commandes vont de 0,2 à 8 ;
+  - le bonus de traité lit `type`.
+- **Exportateur :** il vend au plus la moitié de son propre stock, plafond appliqué au **total** des demandes acceptées dans le tour (correctif demandé à la première revue du chef). Au-delà, il refuse sans contre-proposition.
+- **Remplacement Phase V désactivé par règle.** Il n'avait jamais agi, faute de stocks. Réveillé par le recalibrage, il fait passer les réservistes à « incorporés » sans passer par le registre de mobilisation MIL-01, ce qui viole les invariants de conservation (13 tests en échec, mesuré). Le comportement antérieur est conservé ; son intégration à MIL-01 reste à décider par le directeur.
+
+**Limites connues, non traitées** :
+- Plusieurs petits États (péninsule ibérique, Scandinavie, Balkans) n'ont aucun itinéraire commercial : le réseau exige un droit de passage, et l'IA ne négocie pas de transit. Espagne et Serbie sont autarciques par personnalité.
+- Leurs armées restent à 0,76 de ravitaillement, soit −2 de moral.
+- Chaque achat accepté crée un accord commercial (comportement antérieur).
+
+**Comparaison IA seule, 240 tours, avant (c5592ee) / après** (joueur passif, Monténégro) :
+
+| Graine | Expéditions | Échecs | Ravitaillement moyen | Guerres / paix | Régions changées | Victoire |
+|---|---|---|---|---|---|---|
+| 1914 | 0 → 675 | 730 → 24 | 0 → 0,82 | 3/3 → 3/3 | 0 → 0 | aucune |
+| 7 | 0 → 1 190 | 1 696 → 57 | 0 → 0,89 | 2/2 → 2/2 | 0 → 0 | aucune |
+| 2026 | 0 → 687 | 794 → 27 | 0 → 0,81 | 3/3 → 3/3 | 0 → 0 | aucune |
+
+Effectifs : identiques à moins de 70 soldats près pour les graines 7 et 2026. Graine 1914 : +2,3 % (13,81 M → 14,13 M), cause non établie (le remplacement est désactivé).
+
+**Contrôles passifs de 480 tours (code final)**, sans aucune victoire. Ce sont les nouvelles références : le changement de comportement est voulu.
+
+| Graine | Meneur IDH (ratio) | Expéditions | Empreinte |
+|---|---|---|---|
+| 1914 | Belgique (1,10) | 1 378 | `7531f71f…` |
+| 7 | Belgique (1,08) | 2 277 | `54daec80…` |
+| 2026 | Belgique (1,09) | 1 521 | `00ae3996…` |
+
+**Victoire IDH visée (480 tours, capital de développement inchangé)** : toujours dans la cible de 25 à 40 ans, mais en haut de fourchette.
+
+| Joueur | Graine | Avant lot 4 | Après lot 4 |
+|---|---|---|---|
+| Royaume-Uni | 7 | T307 (26 ans) | T460 (38 ans) |
+| France | 1914 | T417 (35 ans) | T436 (36 ans) |
+| France | 2026 | T416 (35 ans) | T456 (38 ans) |
+
+**Validation** :
+- tests M06 : 27/27 (7 nouveaux tests du lot 4, dont le plafond de vente cumulé) ;
+- suite complète : 355 réussis, 0 échec, UI validée, UI bataille validée, UI R03 0 échec, EXIT=0 ;
+- chef de projet : « À CORRIGER » (plafond de vente non cumulé), puis VALIDÉ après le correctif et les validations relancées.

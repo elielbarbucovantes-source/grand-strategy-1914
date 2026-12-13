@@ -113,6 +113,9 @@ static func decide(view: Dictionary, world: WorldMap, rules: Dictionary) -> Arra
 	# 1. Réponses aux propositions reçues (ordonnées par identifiant : déterministe).
 	var pend: Array = (view.get("pending_proposals", []) as Array).duplicate(true)
 	pend.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return str(a["id"]) < str(b["id"]))
+	# MATURITY 06 lot 4 : quantités déjà promises ce tour par ressource ; le plafond de vente
+	# s'applique au TOTAL des demandes acceptées, pas à chacune isolément.
+	var promised := {}
 	for prop: Dictionary in pend:
 		if responses >= max_resp:
 			break
@@ -121,6 +124,7 @@ static func decide(view: Dictionary, world: WorldMap, rules: Dictionary) -> Arra
 		var score := _score(view, from, rules)
 		var hostile := float(_rel(view, me, from).get("hostility", 10)) >= refuse_th
 		var accept := false
+		var no_stock := false
 		if kind == "peace":
 			accept = at_war(view, from) and (score > 30.0 or float(p.get("war_likelihood", 0.5)) < 0.5)
 		elif at_war(view, from) and kind != "pow_exchange":
@@ -132,8 +136,21 @@ static func decide(view: Dictionary, world: WorldMap, rules: Dictionary) -> Arra
 			# defensive ; son seuil d'acceptation est assoupli, pas supprime.
 			var threshold := accept_th - (float(c.get("trade_accept_bonus", 15.0)) if kind == "trade" else 0.0)
 			accept = score >= threshold and not hostile
+			# MATURITY 06 lot 4 : l'exportateur consulte SON propre stock avant d'accepter une
+			# demande d'achat ; il ne vend qu'une part bornée de ce qu'il détient. Avant, il
+			# acceptait toujours, puis l'expédition échouait (340 échecs sur 340, mesuré).
+			var terms: Dictionary = prop.get("terms", {})
+			if accept and kind == "trade" and str(terms.get("request", "")) == "purchase":
+				var share := float(((rules.get("economy_model", {}) as Dictionary).get("ai", {}) as Dictionary).get("exporter_max_sell_share", 0.5))
+				var have := float((view.get("own_stocks", {}) as Dictionary).get(str(terms.get("resource", "")), 0.0))
+				var res_key := str(terms.get("resource", ""))
+				var amount := float(terms.get("amount", 0.0))
+				accept = float(promised.get(res_key, 0.0)) + amount <= have * share + 0.000001
+				no_stock = not accept
+				if accept:
+					promised[res_key] = float(promised.get(res_key, 0.0)) + amount
 		var counter := {}
-		if not accept and score >= counter_th and (prop.get("counters", []) as Array).size() < 2 \
+		if not accept and not no_stock and score >= counter_th and (prop.get("counters", []) as Array).size() < 2 \
 			and kind != "peace":
 			counter = {"duration": 18, "reciprocal": true, "note": "contre-proposition automatique"}
 		out.append(Orders.respond_agreement(me, str(prop["id"]), accept, counter))

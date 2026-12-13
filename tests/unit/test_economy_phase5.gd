@@ -154,7 +154,11 @@ func test_replacement_is_progressive() -> void:
 	s.state.economy["stocks"]["france"]["iron"] = 1000.0
 	s.state.economy["stocks"]["france"]["coal"] = 1000.0
 	s.state.economy["stocks"]["france"]["military_goods"] = 1000.0
-	MilitaryEconomySystem.monthly_replacement(s.state, _model(s))
+	# MATURITY 06 lot 4 : le remplacement est désactivé par règle en campagne (registre MIL-01) ;
+	# sa mécanique reste testée ici en l'activant explicitement.
+	var model: Dictionary = _model(s).duplicate(true)
+	(model["replacement"] as Dictionary)["enabled"] = true
+	MilitaryEconomySystem.monthly_replacement(s.state, model)
 	var after := int(s.state.nations["france"]["forces"]["reserve_pool"])
 	runner.check(after < before and before - after < before / 10,
 		"remplacement progressif (%d → %d)" % [before, after])

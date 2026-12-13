@@ -28,7 +28,12 @@ static func monthly(state: GameState, rules: Dictionary) -> void:
 			extracted = minf(extracted, deposit)
 			if extracted <= 0.0:
 				continue
-			r["deposits"][res] = deposit - extracted
+			# MATURITY 06 lot 4 : le grain et le bois sont des capacités renouvelables (récoltes,
+			# forêts) ; seuls les minerais s'épuisent, à raison de `depletion_share` par unité
+			# extraite (un gisement = indice de réserve exploitable). Avant : 2 % du gisement
+			# perdus chaque mois, grain compris (charbon mondial 560 → 170 en 60 mois, mesuré).
+			if not (res in (cfg.get("renewable", []) as Array)):
+				r["deposits"][res] = deposit - extracted * float(cfg.get("depletion_share", 1.0))
 			r["exploitation"][res] = rate
 			stocks[res] = float(stocks.get(res, 0.0)) + extracted
 			if not (r.has("last_extracted_by_resource")):

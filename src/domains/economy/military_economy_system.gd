@@ -18,12 +18,15 @@ static func monthly_supply(state: GameState, rules: Dictionary) -> void:
 			if str(f["nation"]) != nid or f["echelon"] != "unit":
 				continue
 			var soldiers := maxi(0, int(f.get("soldiers", 0)))
-			total_need += float(soldiers)
+			# MATURITY 06 lot 4 : le ratio compare des ressources reçues à des ressources
+			# demandées (avant : ressources / nombre de soldats, toujours ≈ 0 → malus pour tous).
 			for res: String in needs:
-				total_got += ResourceSystem.consume(state, nid, res, float(needs[res]) * float(soldiers))
+				var want := float(needs[res]) * float(soldiers)
+				total_need += want
+				total_got += ResourceSystem.consume(state, nid, res, want)
 		var ratio := 1.0
 		if total_need > 0.0:
-			ratio = snappedf(clampf(total_got / maxf(0.0001, float(needs.size()) * total_need), 0.0, 1.0), 0.000001)
+			ratio = snappedf(clampf(total_got / total_need, 0.0, 1.0), 0.000001)
 		for fid: String in all_ids:
 			var f: Dictionary = state.formations[fid]
 			if str(f["nation"]) != nid or f["echelon"] != "unit":
@@ -42,6 +45,9 @@ static func _modifier(ratio: float, cfg: Dictionary) -> float:
 
 static func monthly_replacement(state: GameState, rules: Dictionary) -> void:
 	var cfg: Dictionary = rules.get("replacement", {})
+	# MATURITY 06 lot 4 : désactivable par règle (désactivé) — voir economy_rules.replacement.
+	if not bool(cfg.get("enabled", true)):
+		return
 	for nid: String in state.nation_order:
 		var q: Dictionary = state.economy["replacement"].get(nid, {"queued": 0.0, "in_training": 0.0})
 		var reserves: Dictionary = state.nations[nid].get("forces", {})
