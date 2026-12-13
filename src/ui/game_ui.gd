@@ -26,6 +26,7 @@ const TAB_NAMES: Array[String] = ["Pays", "Diplomatie", "Économie", "Industrie"
 var nav_bar: HFlowContainer
 var nav_buttons: Dictionary = {}
 var approach := "assault"     # approche offensive des prochains ordres de déplacement (T-055)
+var help_panel: PanelContainer  # MATURITY 06 : aide de démarrage (lecture seule)
 
 
 func setup(s: GameSession, m: MapView) -> void:
@@ -34,6 +35,29 @@ func setup(s: GameSession, m: MapView) -> void:
 	map_view.region_clicked.connect(_on_region_clicked)
 	_build()
 	refresh()
+
+
+## MATURITY 06 — aide de démarrage : objectifs, déroulement d'un tour, onglets utiles.
+func show_help() -> void:
+	if help_panel != null and is_instance_valid(help_panel):
+		help_panel.visible = true
+		return
+	help_panel = PanelContainer.new()
+	help_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	help_panel.custom_minimum_size = Vector2(640, 0)
+	help_panel.offset_left = -320; help_panel.offset_right = 320
+	help_panel.offset_top = -230; help_panel.offset_bottom = 230
+	add_child(help_panel)
+	var box := VBoxContainer.new()
+	help_panel.add_child(box)
+	_rich(box, PlayerGuide.help_text())
+	var row := HBoxContainer.new()
+	box.add_child(row)
+	_button(row, "Voir mes objectifs", func() -> void:
+		help_panel.visible = false
+		_open_tab("Victoire")
+		refresh())
+	_button(row, "Fermer", func() -> void: help_panel.visible = false)
 
 
 ## RESTORATION 03 — largeur du panneau latéral selon la résolution (1600×900 / 1280×720).
@@ -59,6 +83,7 @@ func _build() -> void:
 	_button(bar, "Fin du mois ▶", _on_end_turn)
 	_button(bar, "Sauvegarder", _on_save)
 	_button(bar, "Charger", _on_load)
+	_button(bar, "Aide", show_help)
 	_button(bar, "Menu", func() -> void: request_menu.emit())
 	_button(bar, "Panneau ⇆", func() -> void: side.visible = not side.visible)
 	# Phase IV : barre de couches cartographiques (compacte, sous la barre principale).
@@ -178,7 +203,7 @@ func refresh() -> void:
 	var st := session.state
 	date_label.text = "  %s  " % st.date_label()
 	nation_label.text = "%s  " % _n(st.player_nation)
-	share_label.text = "Contrôle : %.1f %% des régions (seuil 90 %% ; victoire : %s)" % [100.0 * session.territorial_share(st.player_nation), str(st.victory.get("status", "ongoing"))]
+	share_label.text = _objectives_line(st)
 	battle_button.visible = not session.current_battle().is_empty()
 	var current := tabs.get_tab_title(tabs.current_tab)
 	match current:
@@ -196,6 +221,18 @@ func refresh() -> void:
 		"Événements": _page_events()
 		"Ordres": _page_orders()
 	map_view.refresh()
+
+
+## MATURITY 06 — progression vers les trois victoires, en une ligne (barre supérieure).
+func _objectives_line(st: GameState) -> String:
+	if str(st.victory.get("status", "ongoing")) != "ongoing":
+		return "Partie %s : %s" % [PlayerGuide.status_label(str(st.victory.get("status", ""))),
+			PlayerGuide.condition_label(str(st.victory.get("condition", "")))]
+	var parts: Array = []
+	for o: Dictionary in PlayerGuide.objectives(session):
+		parts.append("%s %d %%" % [{"military": "Militaire", "hdi": "IDH", "treaty": "Traité"}[str(o["id"])],
+			roundi(100.0 * float(o["progress"]))])
+	return "Objectifs : " + " · ".join(parts)
 
 
 func _page_country() -> void:
@@ -308,6 +345,17 @@ func _format_stocks(d: Dictionary) -> String:
 		if v > 0.0:
 			parts.append("%s %.0f" % [k, v])
 	return ", ".join(parts) if not parts.is_empty() else "—"
+
+
+## MATURITY 06 : quantités lisibles (une décimale), valeurs nulles omises.
+func _format_amounts(d: Dictionary) -> String:
+	var parts: Array = []
+	var keys: Array = d.keys()
+	keys.sort()
+	for k: String in keys:
+		if (d[k] is float or d[k] is int) and absf(float(d[k])) >= 0.05:
+			parts.append("%s %.1f" % [k, float(d[k])])
+	return ", ".join(parts) if not parts.is_empty() else "aucune"
 
 
 func _page_diplomacy() -> void:
@@ -510,15 +558,17 @@ func _page_economy() -> void:
 	var sum := EconomySystem.summary(session.state, me)
 	var demo: Dictionary = sum["demography"]
 	var stocks: Dictionary = sum["stocks"]
-	t += "\n[b]Phase V — démographie[/b] : population %s ; main-d'œuvre %s.\n" % [
-		str(demo.get("population", 0)), str(demo.get("workforce", {}))]
+	# MATURITY 06 : valeurs mises en forme (et non plus des dictionnaires bruts).
+	t += "\n[b]Démographie[/b] : population %s ; main-d'œuvre : %s.\n" % [
+		_format_n(int(demo.get("population", 0))), _format_sectors(demo.get("workforce", {}))]
 	t += "[b]Capacité industrielle[/b] : %.2f ; [b]stocks[/b] : %s.\n" % [
-		float(sum["industry_capacity"]), str(stocks)]
-	t += "[b]Dépendances commerciales[/b] : %s ; [b]remplacement[/b] : %s.\n" % [
-		str(sum["dependencies"]), str(sum["replacement"])]
+		float(sum["industry_capacity"]), _format_amounts(stocks)]
 	var dep: Dictionary = sum["dependencies"]
-	if not dep.is_empty():
-		t += "[color=#b03a2e]Ressources dépendantes d'importations : %s[/color]\n" % str(dep.keys())
+	t += "[b]Importations en route[/b] : %s.\n" % _format_amounts(dep)
+	if not bool((session.rules.get("economy_model", {}).get("replacement", {}) as Dictionary).get("enabled", true)):
+		t += "[i]Renouvellement économique des effectifs : désactivé par la règle (les renforts passent par la mobilisation, onglet Armée).[/i]\n"
+	elif not (sum["replacement"] as Dictionary).is_empty():
+		t += "[b]Renouvellement des effectifs[/b] : %s.\n" % _format_amounts(sum["replacement"])
 	_rich(box, t)
 	_trade_section(box, me)
 	_rich(box, "\n[b]Priorités industrielles[/b] (catégories validées)")
@@ -591,7 +641,7 @@ func _trade_section(box: VBoxContainer, me: String) -> void:
 	_rich(box, "[b]Expéditions[/b] : %d en cours, %d livrées (historique complet conservé)." % [in_transit, delivered_count])
 	var dep: Dictionary = MarketSystem.dependencies(st, me)
 	if not dep.is_empty():
-		_rich(box, "[b]Dépendances en transit[/b] : %s" % str(dep))
+		_rich(box, "[b]Dépendances en transit[/b] : %s" % _format_amounts(dep))
 	# 4. Négociation : vente immédiate (validée) ou demande d'achat (proposition diplomatique).
 	_rich(box, "[b]Nouvelle transaction[/b]")
 	var sel_partner := OptionButton.new()
@@ -637,7 +687,7 @@ func _trade_section(box: VBoxContainer, me: String) -> void:
 func _page_industry() -> void:
 	var box := _clear("Industrie")
 	var st := session.state
-	_rich(box, "[b]Priorités gouvernementales[/b] entre les cinq catégories industrielles (VALIDÉES). Les capacités sont inconnues (données à sourcer) : les priorités sont enregistrées et résolues, mais sans effet de production mesurable.")
+	_rich(box, "[b]Priorités gouvernementales[/b] entre les cinq catégories industrielles (VALIDÉES). Elles répartissent la capacité industrielle du pays (limitée par la main-d'œuvre et les matières premières en stock) : militaire terrestre et munitions → production militaire, aéronautique et civile → manufactures, navale → industrie lourde.")
 	var alloc: Dictionary = st.nations[st.player_nation]["industry_allocation"]
 	var spins: Dictionary = {}
 	for cat: String in session.rules["economy"]["industry_categories"]:
@@ -1045,8 +1095,20 @@ func _page_politics() -> void:
 		float(dev_cfg.get("gain_per_social_reform", 0.0)), float(dev_cfg.get("hdi_weight", 0.0)),
 		int(dev_cfg.get("social_reform_cooldown_months", 0))])
 	_rich(box, "\n[b]Décisions gouvernementales[/b]")
-	for kind: String in session.rules["phase7"]["politics"]["decisions"]["costs"]:
-		_button(box, kind, func() -> void: _queue(Orders.political_decision(me, kind)))
+	var costs: Dictionary = session.rules["phase7"]["politics"]["decisions"]["costs"]
+	var wait := PlayerGuide.reform_wait(session.state, me, session.rules["phase7"])
+	for kind: String in costs:
+		var eff: Array = []
+		for k: String in costs[kind]:
+			eff.append("%s %+.0f" % [{"money": "trésor", "stability": "stabilité", "popularity": "popularité",
+				"social_tension": "tensions", "institution_trust": "confiance", "war_support": "soutien guerre"}.get(k, k),
+				-float(costs[kind][k]) if k == "money" else float(costs[kind][k])])
+		var label := "%s (%s)" % [PlayerGuide.decision_label(kind), ", ".join(eff)]
+		if kind == "social_reform":
+			label += " — +%.0f capital de développement%s" % [float(dev_cfg.get("gain_per_social_reform", 0.0)),
+				"" if wait == 0 else " ; possible dans %d mois" % wait]
+		var b := _button(box, label, func() -> void: _queue(Orders.political_decision(me, kind)))
+		b.disabled = kind == "social_reform" and wait > 0
 	_button(box, "Changement de gouvernement (négocié)", func() -> void:
 		_queue(Orders.change_government(me, "negotiated")))
 	_rich(box, "\n[b]Historique politique[/b]")
@@ -1059,8 +1121,27 @@ func _page_victory() -> void:
 	var me := session.state.player_nation
 	var v: Dictionary = session.state.victory
 	var rules_v: Dictionary = session.rules["phase7"]["victory"]
-	_rich(box, "[b]État[/b] : %s — %s (tour %s)" % [str(v.get("status", "ongoing")),
-		str(v.get("condition", "")), str(v.get("turn", "-"))])
+	var finished := str(v.get("status", "ongoing")) != "ongoing"
+	var winner := str(v.get("winner", ""))
+	_rich(box, "[b]Partie[/b] : %s%s" % [PlayerGuide.status_label(str(v.get("status", "ongoing"))),
+		(" — victoire %s de %s (tour %s)" % [PlayerGuide.condition_label(str(v.get("condition", ""))),
+			_n(winner) if session.state.nations.has(winner) else winner, str(v.get("turn", "-"))]) if finished else ""])
+	# MATURITY 06 — guidage : progression de chaque voie et prochaine étape (lecture seule).
+	_rich(box, "\n[b]Vos objectifs[/b] — une seule voie suffit.")
+	for o: Dictionary in PlayerGuide.objectives(session):
+		_rich(box, "[b]%s[/b] — %s" % [str(o["title"]), str(o["status"])])
+		var bar := ProgressBar.new()
+		bar.min_value = 0.0
+		bar.max_value = 100.0
+		bar.value = 100.0 * float(o["progress"])
+		bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		box.add_child(bar)
+		for a: String in o["advice"]:
+			_rich(box, "   • " + a)
+	_rich(box, "\n[b]Ce mois-ci[/b]")
+	for c: String in PlayerGuide.checklist(session):
+		_rich(box, "   • " + c)
+	_rich(box, "\n[b]Détail des conditions[/b]")
 	var share := VictorySystem.military_share(session.state, me, session.rules["phase7"])
 	_rich(box, "\n[b]1. Victoire militaire[/b] — contrôle %.1f %% (seuil %.0f %%)." % [
 		100.0 * share, 100.0 * float(rules_v["military"]["threshold"])])
@@ -1218,7 +1299,17 @@ func _describe(o: Dictionary) -> String:
 			return "Territorial Force : volontaires outre-mer (%s)" % session.state.formations.get(o["army"], {}).get("name_fr", o["army"])
 		Orders.BUILD_DEFENSE:
 			return "Ouvrage défensif (%s) en %s" % [o["kind"], session.world.regions[o["region"]]["name_fr"]]
+		Orders.POLITICAL_DECISION:
+			return "Décision : %s" % PlayerGuide.decision_label(str(o["kind"]))
 	return o["type"]
+
+
+## MATURITY 06 : description d'un ordre REFUSÉ ; la formation visée peut avoir disparu.
+func _describe_rejected(o: Dictionary) -> String:
+	for key: String in ["formation", "army"]:
+		if o.has(key) and not session.state.formations.has(str(o[key])):
+			return str(o["type"])
+	return _describe(o)
 
 
 # ------------------------------------------------------------------ actions
@@ -1244,7 +1335,10 @@ func _on_end_turn() -> void:
 		refresh()
 		return
 	var mine := (rep["rejected"] as Array).filter(func(r: Dictionary) -> bool: return r["order"]["nation"] == session.state.player_nation)
-	say("%s résolu : %d ordre(s) exécuté(s) (tous pays), %d bataille(s), %d ordre(s) refusé(s) pour vous." % [rep["resolved_month"], rep["accepted"], rep["battles"], mine.size()])
+	var why := ""
+	for r: Dictionary in mine.slice(0, 2):
+		why += " — %s : %s" % [_describe_rejected(r["order"]), str(r["reason"])]
+	say("%s résolu : %d ordre(s) exécuté(s) (tous pays), %d bataille(s), %d ordre(s) refusé(s) pour vous%s." % [rep["resolved_month"], rep["accepted"], rep["battles"], mine.size(), why])
 	refresh()
 	if not session.current_battle().is_empty():
 		request_battle.emit()

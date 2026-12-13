@@ -526,3 +526,55 @@ func test_lot4_exporter_cap_applies_to_total_accepted() -> void:
 	runner.check(accepted > 0.0, "au moins une demande admissible acceptée (%.1f)" % accepted)
 	runner.check(accepted <= 10.0 * share + 0.000001, "total accepté borné au plafond (%.1f ≤ %.1f)" % [accepted, 10.0 * share])
 	runner.check(refused_no_counter >= 1, "la demande qui dépasse le plafond est refusée sans contre-proposition")
+
+
+func test_player_guide_read_only_and_consistent() -> void:
+	# Guidage du joueur : lecture seule (empreinte inchangée), progression bornée et
+	# cohérente avec les systèmes de victoire, délai de réforme lu dans l'historique réel.
+	var s := _session()
+	var p7: Dictionary = s.rules["phase7"]
+	var before := s.state.checksum()
+	var objs := PlayerGuide.objectives(s)
+	var todo := PlayerGuide.checklist(s)
+	runner.check(s.state.checksum() == before, "guidage sans effet sur l'état")
+	runner.check(objs.size() == 3, "trois voies de victoire")
+	for o: Dictionary in objs:
+		runner.check(float(o["progress"]) >= 0.0 and float(o["progress"]) <= 1.0, "progression bornée (%s)" % str(o["id"]))
+		runner.check(not (o["advice"] as Array).is_empty(), "conseils présents (%s)" % str(o["id"]))
+	var prog := VictorySystem.hdi_progress(s.state, "france", p7)
+	runner.check(is_equal_approx(float(objs[1]["progress"]), clampf(float(prog["ratio"]) / float(p7["victory"]["hdi"]["relative_threshold"]), 0.0, 1.0)), "progression IDH = rapport / seuil")
+	runner.check(is_equal_approx(float(objs[0]["progress"]), VictorySystem.military_share(s.state, "france", p7) / float(p7["victory"]["military"]["threshold"])), "progression militaire = contrôle / seuil")
+	runner.check(not todo.is_empty(), "liste du mois non vide")
+	# Délai de réforme : 0 avant, 10 juste après, 7 trois mois plus tard, 0 au terme.
+	runner.check(PlayerGuide.reform_wait(s.state, "france", p7) == 0, "réforme possible au départ")
+	s.state.economy["stocks"]["france"]["money"] = 1000.0
+	runner.check(PoliticalSystem.apply_decision(s.state, "france", "social_reform", p7) == "", "réforme appliquée")
+	runner.check(PlayerGuide.reform_wait(s.state, "france", p7) == 10, "attente 10 mois après la réforme")
+	s.state.turn += 3
+	runner.check(PlayerGuide.reform_wait(s.state, "france", p7) == 7, "attente 7 mois trois mois plus tard")
+	s.state.turn += 7
+	runner.check(PlayerGuide.reform_wait(s.state, "france", p7) == 0, "réforme de nouveau possible")
+	runner.check(PoliticalSystem.apply_decision(s.state, "france", "social_reform", p7) == "", "le système confirme le délai affiché")
+	# Une réforme mise en file est signalée dans la liste du mois.
+	s.state.turn += 10
+	runner.check(s.queue_order(Orders.political_decision("france", "social_reform")) == "", "réforme mise en file")
+	runner.check(PlayerGuide.checklist(s).has("Réforme sociale ordonnée ce mois-ci."), "réforme en file signalée")
+	# Plafond de décisions du mois : deux décisions en file → la réforme n'est pas annoncée possible,
+	# et le moteur la refuse effectivement.
+	s.state.turn += 10
+	s.cancel_orders()
+	var mx := int(p7["politics"]["decisions"]["max_per_turn"])
+	for i in mx:
+		runner.check(s.queue_order(Orders.political_decision("france", "political_concession")) == "", "concession %d en file" % (i + 1))
+	var cl := PlayerGuide.checklist(s)
+	runner.check(cl.any(func(l: String) -> bool: return l.contains("maximum de %d décisions" % mx)), "plafond signalé")
+	runner.check(not cl.any(func(l: String) -> bool: return l.begins_with("Une réforme sociale est possible")), "réforme non annoncée possible")
+	for i in mx:
+		PoliticalSystem.apply_decision(s.state, "france", "political_concession", p7)
+	runner.check(PoliticalSystem.apply_decision(s.state, "france", "social_reform", p7) != "", "le moteur refuse bien la réforme au-delà du plafond")
+	# Trésor engagé par les décisions en file : déduit avant la réforme.
+	s.state.turn += 10
+	s.cancel_orders()
+	s.state.economy["stocks"]["france"]["money"] = 30.0
+	runner.check(s.queue_order(Orders.political_decision("france", "public_spending")) == "", "dépenses publiques en file")
+	runner.check(PlayerGuide.checklist(s).any(func(l: String) -> bool: return l.contains("trésor insuffisant")), "trésor engagé déduit (30 - 25 < 20)")

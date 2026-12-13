@@ -9,7 +9,7 @@ var menu: CanvasLayer
 
 
 func _ready() -> void:
-	get_window().title = "Grand Strategy-1914 — prototype"
+	get_window().title = "Grand Strategy-1914"
 	session = GameSession.create()
 	if session == null:
 		push_error("Données de jeu introuvables (data/game, data/rules, data/scenarios).")
@@ -41,7 +41,7 @@ func _show_menu() -> void:
 	title.add_theme_font_size_override("font_size", 30)
 	box.add_child(title)
 	var sub := Label.new()
-	sub.text = "« Le joueur dirige son pays, mais ne dirige pas le monde. »\nSimulation stratégique — 22 États, 90 régions, campagne 1914–1945.\nVoir docs/project/POST_MIL01_GLOBAL_AUDIT.md pour l'état réel des systèmes."
+	sub.text = "« Le joueur dirige son pays, mais ne dirige pas le monde. »\nSimulation stratégique — 22 États, 90 régions, campagne à partir de 1914.\nTrois voies de victoire : militaire, développement humain, traité universel. Une aide s'ouvre au début de la partie."
 	box.add_child(sub)
 	var nation := OptionButton.new()
 	for nid: String in session.playable_nations():
@@ -68,7 +68,7 @@ func _show_menu() -> void:
 		var err := session.new_game(nation.get_item_metadata(nation.selected), month.selected + 1, 1914,
 			"sandbox_fictif" if scen.selected == 1 else "campaign_1914")
 		if err == "":
-			_start_game())
+			_start_game(true))
 	box.add_child(start)
 	var saves := SaveRepository.list_saves(GameSession.SAVE_DIR)
 	if not saves.is_empty():
@@ -94,7 +94,7 @@ func _row(text: String, control: Control) -> HBoxContainer:
 	return row
 
 
-func _start_game() -> void:
+func _start_game(show_help: bool = false) -> void:
 	menu.queue_free()
 	menu = null
 	map_view = MapView.new()
@@ -106,6 +106,8 @@ func _start_game() -> void:
 	game_ui.request_menu.connect(_show_menu)
 	game_ui.request_battle.connect(open_battle)
 	game_ui.request_planning.connect(open_planning)
+	if show_help:
+		game_ui.show_help()  # MATURITY 06 : aide de démarrage pour une nouvelle partie
 
 
 ## Bataille du joueur (une seule à la fois) : la carte stratégique est masquée.

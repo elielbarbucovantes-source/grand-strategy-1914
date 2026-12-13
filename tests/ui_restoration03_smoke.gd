@@ -23,6 +23,15 @@ func _buttons(node: Node, text: String) -> Array:
 	return out
 
 
+func _buttons_prefix(node: Node, prefix: String) -> Array:
+	var out: Array = []
+	if node is Button and (node as Button).text.begins_with(prefix):
+		out.append(node)
+	for c: Node in node.get_children():
+		out.append_array(_buttons_prefix(c, prefix))
+	return out
+
+
 func _text_of(node: Node) -> String:
 	var out := ""
 	if node is RichTextLabel:
@@ -191,6 +200,29 @@ func _initialize() -> void:
 	for marker: String in fake_markers:
 		check(not eco_text.contains(marker), "pas de marqueur fictif en Économie : %s" % marker)
 		check(not tech_text.contains(marker), "pas de marqueur fictif en Recherche : %s" % marker)
+
+	# 10. MATURITY 06 — guidage du joueur : objectifs, liste du mois, aide, décisions lisibles.
+	_open(ui, "Victoire")
+	var vic_text := _text_of(ui.pages["Victoire"])
+	check(vic_text.contains("Vos objectifs"), "Victoire : bloc des objectifs")
+	for title: String in ["Victoire militaire", "Développement humain (IDH)", "Traité de Paix et d'Unité Internationale", "Ce mois-ci"]:
+		check(vic_text.contains(title), "Victoire : %s" % title)
+	check(not vic_text.contains("ongoing"), "Victoire : statut traduit")
+	check(ui.share_label.text.begins_with("Objectifs : "), "barre supérieure : objectifs (%s)" % ui.share_label.text)
+	check(ui.help_panel == null, "pas d'aide imposée au rechargement / test")
+	ui.show_help()
+	check(ui.help_panel != null and ui.help_panel.visible and _text_of(ui.help_panel).contains("Trois façons de gagner"), "aide affichée")
+	check(not get_root().get_window().title.contains("prototype"), "titre sans « prototype »")
+	_open(ui, "Industrie")
+	check(not _text_of(ui.pages["Industrie"]).contains("sans effet"), "Industrie : texte exact")
+	_open(ui, "Économie")
+	var brace_lines: Array = Array(_text_of(ui.pages["Économie"]).split("\n")).filter(func(l: String) -> bool: return l.contains("{"))
+	check(brace_lines.is_empty(), "Économie : aucun dictionnaire brut %s" % str(brace_lines))
+	_open(ui, "Politique")
+	var reform_btn: Button = null
+	for b: Button in _buttons_prefix(ui.pages["Politique"], "Réforme sociale"):
+		reform_btn = b
+	check(reform_btn != null, "Politique : décision en français")
 
 	print("RÉSULTAT UI R03 : %d échec(s)" % failures)
 	quit(1 if failures > 0 else 0)

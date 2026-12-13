@@ -436,3 +436,33 @@ Effectifs : identiques à moins de 70 soldats près pour les graines 7 et 2026. 
 - tests M06 : 27/27 (7 nouveaux tests du lot 4, dont le plafond de vente cumulé) ;
 - suite complète : 355 réussis, 0 échec, UI validée, UI bataille validée, UI R03 0 échec, EXIT=0 ;
 - chef de projet : « À CORRIGER » (plafond de vente non cumulé), puis VALIDÉ après le correctif et les validations relancées.
+
+### 12.7 Lot 5 — guidage du joueur (interface seule)
+
+**Constat.** Le joueur n'avait aucun moyen de savoir comment gagner ni quoi faire chaque mois. L'interface comportait aussi des textes inexacts :
+- « prototype » dans le titre de la fenêtre ;
+- un renvoi à un document interne depuis le menu ;
+- une page Industrie qui déclarait les priorités « sans effet de production mesurable », alors qu'`IndustrySystem` les applique ;
+- des dictionnaires bruts sur la page Économie ;
+- un statut de victoire affiché en anglais (« ongoing ») ;
+- des décisions politiques présentées par leur identifiant interne (`social_reform`) ;
+- une fin de mois qui comptait les ordres refusés sans en donner le motif.
+
+**Réalisation.** Aucune règle, donnée ni système de simulation n'est modifié.
+- `src/ui/player_guide.gd` (nouveau, lecture seule) :
+  - **Objectifs** : les trois voies de victoire, chacune avec une progression bornée (contrôle / seuil ; rapport IDH / seuil ; acceptations / États requis), un état chiffré et des conseils tirés des systèmes réels. Pour l'IDH, ces conseils indiquent la composante la plus faible et son levier effectif, ainsi que le capital de développement et le délai de la prochaine réforme sociale. Pour le traité, ils indiquent l'état de la négociation ou le motif qui bloque une nouvelle proposition.
+  - **« Ce mois-ci »** : bataille en cours, propositions en attente, réponse attendue au traité, crise intérieure, réforme sociale possible, déjà ordonnée ou faute de trésor, nombre d'ordres préparés.
+  - **Aide de démarrage** : affichée à chaque nouvelle partie (pas au rechargement), et accessible ensuite par le bouton « Aide ».
+- `game_ui.gd` :
+  - la barre supérieure affiche « Objectifs : Militaire x % · IDH y % · Traité z % » ;
+  - l'onglet Victoire ouvre sur les objectifs, avec des barres de progression ;
+  - les décisions politiques sont libellées en français, avec leurs effets ; le bouton de réforme sociale est désactivé pendant le délai, avec le nombre de mois restants ;
+  - la fin de mois donne le motif des deux premiers ordres refusés ;
+  - les textes de l'Industrie et de l'Économie sont corrigés.
+- `main.gd` : le titre de fenêtre et le texte du menu sont corrigés ; l'aide s'ouvre à chaque nouvelle partie.
+
+**Validation** :
+- nouveau test unitaire `test_player_guide_read_only_and_consistent` : empreinte de l'état inchangée après le calcul du guidage, progressions cohérentes avec `VictorySystem`, délai de réforme 0 → 10 → 7 → 0 confirmé par `apply_decision`, réforme mise en file signalée ;
+- test de fumée R03 étendu (§10) : objectifs, statut traduit, barre supérieure, aide, titre, textes de l'Industrie et de l'Économie, libellé de la décision.
+- revue du chef de projet : « À CORRIGER », car la liste du mois pouvait annoncer une réforme possible alors que le plafond de décisions du mois était atteint. Corrigé : elle compte désormais les décisions appliquées et en file, et déduit le trésor qu'elles engagent. Un test couvre ce cas (le moteur refuse effectivement la réforme). Verdict ensuite : VALIDÉ ;
+- suite complète sur le code final : 356 réussis, 0 échec, UI validée, UI bataille validée, UI R03 0 échec, EXIT=0.
